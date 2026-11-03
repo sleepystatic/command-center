@@ -64,11 +64,10 @@ Connect frame origins (CSP), amount sign for card **and** checking (`TELLER_INVE
 - Monthly recurrence keeps its anchor day (`tasks.recur_day`): Jan 31 → Feb 28 → Mar 31.
 - **Paychecks are paper checks** deposited by phone into BMO or Chase (no direct deposit). Paycheck = positive deposit on a checking-role account categorized **Income**, ≥ `paycheck_min`; `payroll_match` is optional. There is no single "paycheck bank" decision to make.
 - Dev laptop is **Windows 11** → WSL2 (Ubuntu, mirrored networking) for dev and deploy.
-- Notion: read allowed for task structure and business leads only; never finance pages; nothing copied into the repo. Notion task import uses `--area-map` for the owner's area names.
+- Notion: read allowed for task structure and business leads only; never finance pages; nothing copied into the repo. Notion task import uses `--area-map` for the owner's area names (confirmed: Violet → Personal).
 
 ### Still open (not blocking)
 - Business-bucket domains/keywords (entered in Settings).
-- Which area the Notion "Violet" tasks belong to (import default suggestion: Personal).
 
 ### Deferred (v2+)
 Local LLM on the owner's PC over Tailscale; phone notifications (ntfy); auto-matching bill payments; full-disk encryption (when off the Pi 3B); automatic credit score (manual monthly; a recurring "Log credit score" task is seeded by `init-db`).

@@ -256,7 +256,7 @@ On your phone, with Tailscale on, open `https://commandcenter.<tailnet>.ts.net` 
    ```bash
    sudo rm /var/lib/commandcenter/tasks.csv
    ```
-   Change `Violet=` if it belongs in another area. Notion's "Backlog" status imports as Inbox, and Tier T1–T4 becomes priority 1–4.
+   Notion's "Backlog" status imports as Inbox, and Tier T1–T4 becomes priority 1–4.
 
 ## Phase I — Acceptance checks, then send me the output (~15 min)
 
