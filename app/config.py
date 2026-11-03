@@ -46,6 +46,8 @@ class Config:
     TELLER_CERT_PATH: str = ""
     TELLER_KEY_PATH: str = ""
     TELLER_INVERT_CREDIT_SIGN: bool = False
+    TELLER_INVERT_DEPOSITORY_SIGN: bool = False
+    TELLER_SIGNING_KEY: str = ""
     GOOGLE_CLIENT_SECRETS_PATH: str = ""
     GMAIL_CLAUDE_BRIEF_QUERY: str = ""
     TESTING: bool = False
@@ -107,6 +109,8 @@ def load_config(env: dict | None = None, *, load_dotenv_file: bool = True) -> Co
         TELLER_CERT_PATH=env.get("TELLER_CERT_PATH", ""),
         TELLER_KEY_PATH=env.get("TELLER_KEY_PATH", ""),
         TELLER_INVERT_CREDIT_SIGN=_bool(env.get("TELLER_INVERT_CREDIT_SIGN"), False),
+        TELLER_INVERT_DEPOSITORY_SIGN=_bool(env.get("TELLER_INVERT_DEPOSITORY_SIGN"), False),
+        TELLER_SIGNING_KEY=env.get("TELLER_SIGNING_KEY", ""),
         GOOGLE_CLIENT_SECRETS_PATH=env.get("GOOGLE_CLIENT_SECRETS_PATH", ""),
         GMAIL_CLAUDE_BRIEF_QUERY=env.get("GMAIL_CLAUDE_BRIEF_QUERY", ""),
         TESTING=_bool(env.get("CC_TESTING"), False),

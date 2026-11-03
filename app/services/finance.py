@@ -29,17 +29,21 @@ def _f(v) -> float:
 
 # ---- Pay periods ------------------------------------------------------------
 def paychecks(conn) -> list:
+    """Paychecks = positive deposits on checking-role accounts that are categorized Income
+    (Teller's map, a merchant rule, or the owner tapping "Income" on a mobile check deposit),
+    or that match the optional `payroll_match` text. Deposits below `paycheck_min` are ignored so
+    small Income items (interest, cash-back) don't start a new pay period.
+    """
     match = (get_setting(conn, "payroll_match", "") or "").strip().lower()
-    if not match:
-        return []
-    like = f"%{match}%"
-    return conn.execute(
-        """SELECT t.date, t.amount FROM transactions t JOIN accounts a ON a.id=t.account_id
-           WHERE a.role='checking' AND t.amount>0
-             AND (lower(COALESCE(t.counterparty,'')) LIKE ? OR lower(COALESCE(t.description,'')) LIKE ?)
-           ORDER BY t.date""",
-        (like, like),
-    ).fetchall()
+    min_amt = _f(get_setting(conn, "paycheck_min", "0"))
+    sql = """SELECT t.date, t.amount FROM transactions t JOIN accounts a ON a.id=t.account_id
+             WHERE a.role='checking' AND t.amount>0 AND t.amount>=?
+               AND (t.category='Income'"""
+    args: list = [min_amt]
+    if match:
+        sql += " OR lower(COALESCE(t.counterparty,'')) LIKE ? OR lower(COALESCE(t.description,'')) LIKE ?"
+        args += [f"%{match}%", f"%{match}%"]
+    return conn.execute(sql + ") ORDER BY t.date", args).fetchall()
 
 
 @dataclass
@@ -50,14 +54,15 @@ class Period:
 
 
 def current_period(conn, today: date) -> Period | None:
-    pcs = [p for p in paychecks(conn) if p["date"] <= today.isoformat()]
+    all_pcs = paychecks(conn)
+    pcs = [p for p in all_pcs if p["date"] <= today.isoformat()]
     if not pcs:
         return None
     # Two deposits on the same day (split direct deposit) count as one paycheck.
     last_date = pcs[-1]["date"]
     amount = sum(p["amount"] for p in pcs if p["date"] == last_date)
     start = date.fromisoformat(last_date)
-    nxt = [p for p in paychecks(conn) if p["date"] > last_date]
+    nxt = [p for p in all_pcs if p["date"] > last_date]
     end = date.fromisoformat(nxt[0]["date"]) if nxt else start + timedelta(days=C.PAY_PERIOD_DAYS)
     return Period(start, end, round(amount, 2))
 

@@ -18,6 +18,7 @@ def index():
         "settings.html",
         alloc=get_json_setting(conn, "budget_allocations", {}),
         payroll_match=get_setting(conn, "payroll_match", ""),
+        paycheck_min=get_setting(conn, "paycheck_min", "0"),
         ef_goal=get_setting(conn, "ef_goal", "0"),
         areas=conn.execute("SELECT * FROM areas ORDER BY tier, sort, name").fetchall(),
         rules=conn.execute("SELECT * FROM merchant_rules ORDER BY pattern").fetchall(),
@@ -33,6 +34,7 @@ def budget():
     alloc = {k: f_float(f"alloc_{k}", 0) for k, _ in C.ALLOCATION_KEYS}
     set_setting(conn, "budget_allocations", json.dumps(alloc))
     set_setting(conn, "payroll_match", f_str("payroll_match", 60))
+    set_setting(conn, "paycheck_min", str(f_float("paycheck_min", 0)))
     set_setting(conn, "ef_goal", str(f_float("ef_goal", 0)))
     conn.commit()
     flash("Budget saved.", "ok")

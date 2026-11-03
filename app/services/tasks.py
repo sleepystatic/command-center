@@ -21,7 +21,7 @@ def add_months(d: date, n: int, day: int | None = None) -> date:
     return clamp_day(d.year + m // 12, m % 12 + 1, day or d.day)
 
 
-def next_occurrence(recur: str, base: date) -> date:
+def next_occurrence(recur: str, base: date, anchor_day: int | None = None) -> date:
     if recur == "daily":
         return base + timedelta(days=1)
     if recur == "weekdays":
@@ -32,7 +32,8 @@ def next_occurrence(recur: str, base: date) -> date:
     if recur == "weekly":
         return base + timedelta(days=7)
     if recur == "monthly":
-        return add_months(base, 1)
+        # anchor_day keeps Jan 31 -> Feb 28 -> Mar 31 instead of drifting to the 28th.
+        return add_months(base, 1, anchor_day or base.day)
     raise ValueError(recur)
 
 
@@ -106,13 +107,16 @@ def parse_quick_add(text: str, areas, today: date) -> Parsed:
 
 # ---- Persistence ------------------------------------------------------------
 def create_task(conn, title, *, notes=None, area_id=None, priority=None, status="inbox",
-                due_date=None, recur=None, source="manual", bill_id=None, bill_month=None) -> int | None:
+                due_date=None, recur=None, source="manual", bill_id=None, bill_month=None,
+                recur_day=None) -> int | None:
+    due_iso = due_date.isoformat() if isinstance(due_date, date) else due_date
+    if recur == "monthly" and recur_day is None and due_iso:
+        recur_day = int(due_iso[8:10])
     cur = conn.execute(
-        """INSERT OR IGNORE INTO tasks(title, notes, area_id, priority, status, due_date, recur,
-               created_at, source, bill_id, bill_month) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-        (title, notes, area_id, priority, status,
-         due_date.isoformat() if isinstance(due_date, date) else due_date,
-         recur, now_iso(), source, bill_id, bill_month),
+        """INSERT OR IGNORE INTO tasks(title, notes, area_id, priority, status, due_date, recur, recur_day,
+               created_at, source, bill_id, bill_month) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (title, notes, area_id, priority, status, due_iso, recur,
+         recur_day if recur == "monthly" else None, now_iso(), source, bill_id, bill_month),
     )
     return cur.lastrowid if cur.rowcount else None
 
@@ -137,8 +141,8 @@ def complete_task(conn, task_id: int, today: date) -> int | None:
         base = date.fromisoformat(t["due_date"]) if t["due_date"] else today
         new_id = create_task(
             conn, t["title"], notes=t["notes"], area_id=t["area_id"], priority=t["priority"],
-            status="next", due_date=next_occurrence(t["recur"], base), recur=t["recur"],
-            source="manual" if t["source"] == "bill" else t["source"],
+            status="next", due_date=next_occurrence(t["recur"], base, t["recur_day"]), recur=t["recur"],
+            source="manual" if t["source"] == "bill" else t["source"], recur_day=t["recur_day"],
         )
     conn.commit()
     return new_id
@@ -229,7 +233,8 @@ def seed_credit_score_task(conn) -> None:
 # ---- Notion import ----------------------------------------------------------
 NOTION_COLS = {
     "title": ("name", "title", "task"),
-    "priority": ("priority",),
+    "notes": ("notes", "description"),
+    "priority": ("priority", "tier"),
     "status": ("status",),
     "due": ("due", "date", "due date"),
     "area": ("area", "project", "category"),
@@ -271,7 +276,18 @@ def _nearest_status(s: str) -> str:
     return "inbox"
 
 
-def import_notion_csv(conn, path: str) -> dict:
+def parse_area_map(spec: str) -> dict[str, str]:
+    """"Car=Vehicles,Bike=Vehicles" -> {"car": "Vehicles", "bike": "Vehicles"}"""
+    out = {}
+    for pair in (spec or "").split(","):
+        if "=" in pair:
+            k, v = pair.split("=", 1)
+            if k.strip() and v.strip():
+                out[k.strip().lower()] = v.strip()
+    return out
+
+
+def import_notion_csv(conn, path: str, area_map: dict[str, str] | None = None) -> dict:
     with open(path, newline="", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
         headers = reader.fieldnames or []
@@ -296,14 +312,16 @@ def import_notion_csv(conn, path: str) -> dict:
             area_id = None
             if "area" in mapping and (row.get(mapping["area"]) or "").strip():
                 raw = row[mapping["area"]].strip()
+                raw = (area_map or {}).get(raw.lower(), raw)
                 area_id = next((a["id"] for a in areas if a["name"].lower() == raw.lower()), None)
                 if area_id is None:
                     area_id, _ = match_area([(a["id"], a["name"]) for a in areas], raw.replace(" ", ""))
                 if area_id is None:
                     summary["unmatched_areas"] += 1
             status = _nearest_status(row.get(mapping.get("status", ""), ""))
+            notes = (row.get(mapping.get("notes", ""), "") or "").strip()[:4000] or None
             create_task(
-                conn, title, area_id=area_id,
+                conn, title, notes=notes, area_id=area_id,
                 priority=_parse_priority(row.get(mapping.get("priority", ""), "")),
                 status=status, due_date=_parse_any_date(row.get(mapping.get("due", ""), "")),
                 source="notion",

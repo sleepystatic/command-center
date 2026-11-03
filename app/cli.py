@@ -217,9 +217,10 @@ def restore(file, target):
 
 @click.command("import-notion")
 @click.argument("csv_path", type=click.Path(exists=True, dir_okay=False))
-def import_notion(csv_path):
+@click.option("--area-map", default="", help='Rename Notion areas, e.g. "Car=Vehicles,Bike=Vehicles".')
+def import_notion(csv_path, area_map):
     """One-time task import from a Notion CSV export."""
-    from .services.tasks import import_notion_csv
-    s = import_notion_csv(get_db(), csv_path)
+    from .services.tasks import import_notion_csv, parse_area_map
+    s = import_notion_csv(get_db(), csv_path, parse_area_map(area_map))
     click.echo(f"Imported {s['imported']}, skipped {s['skipped']}, unmatched areas {s['unmatched_areas']}.")
     click.echo(f"Mapped: {', '.join(s['mapped'])}. Ignored columns: {', '.join(s['ignored_columns']) or 'none'}.")

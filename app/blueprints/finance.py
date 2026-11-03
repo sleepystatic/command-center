@@ -1,8 +1,9 @@
 import re
+import secrets
 from datetime import timedelta
 
 from flask import (Blueprint, abort, current_app, flash, jsonify, render_template, request,
-                   url_for)
+                   session, url_for)
 
 from .. import constants as C
 from ..db import get_db, log_job
@@ -229,11 +230,14 @@ def connect():
     if enrollment_id and not ENROLLMENT_RE.match(enrollment_id):
         abort(400)
     # The ONLY page that loads a third-party script.
+    # Server-generated, single-use nonce bound to this session (token-reuse protection).
+    nonce = secrets.token_urlsafe(24)
+    session["teller_nonce"] = nonce
     widen_csp(script_src=C.TELLER_CONNECT_SCRIPT_ORIGINS,
               frame_src=C.TELLER_CONNECT_FRAME_ORIGINS,
               connect_src=C.TELLER_CONNECT_API_ORIGINS)
     return render_template("finance/connect.html", app_id=cfg.TELLER_APP_ID, env=cfg.TELLER_ENV,
-                           enrollment_id=enrollment_id, script_url=C.TELLER_CONNECT_SCRIPT)
+                           enrollment_id=enrollment_id, script_url=C.TELLER_CONNECT_SCRIPT, nonce=nonce)
 
 
 @bp.post("/connect/complete")
@@ -246,6 +250,12 @@ def connect_complete():
         return jsonify(error="invalid_token"), 400
     if not (isinstance(enrollment_id, str) and ENROLLMENT_RE.match(enrollment_id)):
         return jsonify(error="invalid_enrollment"), 400
+    cfg = current_app.config["CC"]
+    nonce = session.pop("teller_nonce", None)  # single use
+    if cfg.TELLER_SIGNING_KEY and not teller.verify_enrollment_signatures(
+            cfg.TELLER_SIGNING_KEY, data.get("signatures"), nonce, token, str(data.get("userId") or ""),
+            enrollment_id, cfg.TELLER_ENV):
+        return jsonify(error="bad_signature"), 400
     client = teller.TellerClient.from_config(token)
     try:
         client.accounts()  # verify the token before storing it

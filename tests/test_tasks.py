@@ -245,3 +245,61 @@ def test_task_title_escaped(auth_client):
     html = auth_client.get("/").get_data(as_text=True)
     assert "<script>alert(1)</script>" not in html
     assert "&lt;script&gt;" in html
+
+
+def test_monthly_anchor_no_drift(app, db):
+    with app.app_context():
+        tid = T.create_task(db, "synthetic monthly", due_date=date(2027, 1, 31), recur="monthly")
+        feb = T.complete_task(db, tid, date(2027, 1, 31))
+        mar = T.complete_task(db, feb, date(2027, 2, 28))
+        apr = T.complete_task(db, mar, date(2027, 3, 31))
+    dues = [db.execute("SELECT due_date FROM tasks WHERE id=?", (i,)).fetchone()[0] for i in (feb, mar, apr)]
+    assert dues == ["2027-02-28", "2027-03-31", "2027-04-30"]
+
+
+def test_next_occurrence_anchor():
+    assert T.next_occurrence("monthly", date(2027, 2, 28), 31) == date(2027, 3, 31)
+    assert T.next_occurrence("monthly", date(2027, 2, 28)) == date(2027, 3, 28)
+
+
+def test_migration_adds_recur_day(tmp_path):
+    import sqlite3
+    from app.db import init_schema
+    p = tmp_path / "old.db"
+    c = sqlite3.connect(p)
+    c.execute("CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT NOT NULL, notes TEXT, area_id INTEGER, "
+              "priority INTEGER, status TEXT NOT NULL DEFAULT 'inbox', due_date TEXT, recur TEXT, "
+              "created_at TEXT NOT NULL, completed_at TEXT, source TEXT NOT NULL DEFAULT 'manual', "
+              "bill_id INTEGER, bill_month TEXT, UNIQUE (bill_id, bill_month))")
+    init_schema(c)
+    init_schema(c)  # idempotent
+    assert "recur_day" in {r[1] for r in c.execute("PRAGMA table_info(tasks)")}
+
+
+def test_notion_import_real_shape(app, db, tmp_path):
+    """Synthetic rows shaped like the owner's Notion Tasks export (Task/Status/Tier/Area/Due/Notes)."""
+    p = tmp_path / "tasks.csv"
+    p.write_text(
+        "Task,Status,Tier,Area,Due,Notes,Effort,Cost,Last Edited\n"
+        "Synthetic brakes,Next,T3 Vehicles,Car,\"November 12, 2026\",check pads,Session (1-3h),120,x\n"
+        "Synthetic card plan,Next,T1 Money Leak,Credit,,,Quick (<30m),,x\n"
+        "Synthetic idea,Backlog,T4 Creative,Piston Alley,,,,,x\n"
+        "Synthetic other,Inbox,,Unmapped,,,,,x\n",
+        encoding="utf-8",
+    )
+    with app.app_context():
+        s = T.import_notion_csv(db, str(p), T.parse_area_map("Car=Vehicles, Bike=Vehicles,Credit=Money"))
+    assert s["imported"] == 4 and s["unmatched_areas"] == 1
+    assert set(s["ignored_columns"]) == {"Effort", "Cost", "Last Edited"}
+    rows = {r["title"]: r for r in db.execute(
+        "SELECT t.*, a.name AS area FROM tasks t LEFT JOIN areas a ON a.id=t.area_id WHERE source='notion'")}
+    b = rows["Synthetic brakes"]
+    assert (b["status"], b["priority"], b["area"], b["due_date"], b["notes"]) == (
+        "next", 3, "Vehicles", "2026-11-12", "check pads")
+    assert (rows["Synthetic card plan"]["priority"], rows["Synthetic card plan"]["area"]) == (1, "Money")
+    assert rows["Synthetic idea"]["status"] == "inbox" and rows["Synthetic idea"]["area"] == "Piston Alley"
+    assert rows["Synthetic other"]["area"] is None
+
+
+def test_parse_area_map():
+    assert T.parse_area_map("Car=Vehicles, bike = Vehicles,bad,=x") == {"car": "Vehicles", "bike": "Vehicles"}

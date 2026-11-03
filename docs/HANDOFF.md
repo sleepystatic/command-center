@@ -51,22 +51,24 @@ Groceries, Gas & Auto, Eating Out, Bills & Subscriptions, Shopping & Personal, B
 `init-db`, `set-password` (owner), `setup-totp` (owner), `gmail-auth` (owner), `sync`, `brief`, `backup`, `restore <file>` (owner), `import-notion <csv>` (owner), `gen-keys` (owner).
 
 ## 6. Open Items
-### Must verify (not reachable from the build session's network)
-| Item | Where in code |
-|---|---|
-| Teller auth scheme, endpoints, Connect script/frame origins, category list, error codes | `app/constants.py` → `TELLER_*` (marked VERIFY) |
-| Teller amount sign on credit accounts | `TELLER_INVERT_CREDIT_SIGN` env; owner checks one known purchase |
-| Teller Developer tier terms | README |
-| Tailscale Serve syntax, Tailnet Lock | README / `deploy/install.sh` |
-| Google OAuth app must be "In production" (Testing → 7-day refresh tokens) | README |
+### Verified 2026-11-03 (teller.io/docs)
+Auth (Basic token + mTLS), endpoints, `count`, category list, error codes (404 `enrollment.disconnected*`, 403 revoked → reconnect, 410 closed account → skip), Connect script URL, nonce + ED25519 enrollment signatures (implemented; enforced when `TELLER_SIGNING_KEY` is set). `api.teller.io` and `cdn.teller.io` were not reachable from the cloud build session.
 
-### Undecided — don't pick for the owner
-- Which bank receives paycheck/bills (recommendation: Capital One 360 Checking + 360 savings as EF). Check Teller support for BMO and F&M first: `curl -s https://api.teller.io/institutions | python3 -c "import sys,json;[print(i['id'],i['name']) for i in json.load(sys.stdin) if any(k in i['name'].lower() for k in ('bmo','farmers'))]"`
-- Notion CSV columns: unknown until exported.
-- Business-bucket client domains/keywords (editable in Settings).
+### Checked at go-live (docs/PI_SETUP.md phase H)
+Connect frame origins (CSP), amount sign for card **and** checking (`TELLER_INVERT_CREDIT_SIGN`, `TELLER_INVERT_DEPOSITORY_SIGN`), signing-key format, Google OAuth app in Production.
 
-### Decided
-- Session lengths: 12 h idle / 7 d max (confirmed by owner).
+### Decided by owner
+- Session lengths 12 h idle / 7 d max.
+- Spending: depository inflows never reduce spending; only card refunds do.
+- New accounts get a default role (credit→card, savings→savings, else checking); owner edits.
+- Monthly recurrence keeps its anchor day (`tasks.recur_day`): Jan 31 → Feb 28 → Mar 31.
+- **Paychecks are paper checks** deposited by phone into BMO or Chase (no direct deposit). Paycheck = positive deposit on a checking-role account categorized **Income**, ≥ `paycheck_min`; `payroll_match` is optional. There is no single "paycheck bank" decision to make.
+- Dev laptop is **Windows 11** → WSL2 (Ubuntu, mirrored networking) for dev and deploy.
+- Notion: read allowed for task structure and business leads only; never finance pages; nothing copied into the repo. Notion task import uses `--area-map` for the owner's area names.
+
+### Still open (not blocking)
+- Business-bucket domains/keywords (entered in Settings).
+- Which area the Notion "Violet" tasks belong to (import default suggestion: Personal).
 
 ### Deferred (v2+)
 Local LLM on the owner's PC over Tailscale; phone notifications (ntfy); auto-matching bill payments; full-disk encryption (when off the Pi 3B); automatic credit score (manual monthly; a recurring "Log credit score" task is seeded by `init-db`).

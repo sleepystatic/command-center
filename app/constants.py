@@ -46,18 +46,27 @@ DEFAULT_MERCHANT_RULES = (
     ("monthly service fee", FEES),
 )
 
-# ---- Teller -----------------------------------------------------------------
-# VERIFY against https://teller.io/docs before go-live (the build session could not reach teller.io).
+# ---- Teller ----------------------------------------------------------------
+# Verified against teller.io/docs on 2026-11-03: Basic auth (token as username, empty
+# password) + mTLS client cert outside sandbox; /accounts, /accounts/{id}/balances,
+# /accounts/{id}/transactions?count=N; disconnected enrollments -> 404 with code
+# "enrollment.disconnected*"; 403 = invalid/revoked token; 410 = account gone (closed).
 TELLER_API_BASE = "https://api.teller.io"
-TELLER_CONNECT_SCRIPT = "https://cdn.teller.io/connect/connect.js"  # VERIFY
-TELLER_CONNECT_SCRIPT_ORIGINS = ("https://cdn.teller.io",)  # VERIFY
-TELLER_CONNECT_FRAME_ORIGINS = ("https://teller.io", "https://*.teller.io")  # VERIFY
-TELLER_CONNECT_API_ORIGINS = ("https://api.teller.io",)  # VERIFY
+TELLER_CONNECT_SCRIPT = "https://cdn.teller.io/connect/connect.js"
+TELLER_CONNECT_SCRIPT_ORIGINS = ("https://cdn.teller.io",)
+# Frame/API origins Connect uses aren't documented; these cover teller.io and its subdomains.
+# If Connect is blocked, the browser console names the missing origin (one-time go-live check).
+TELLER_CONNECT_FRAME_ORIGINS = ("https://teller.io", "https://*.teller.io")
+TELLER_CONNECT_API_ORIGINS = ("https://api.teller.io", "https://*.teller.io")
 TELLER_TXN_COUNT = 250  # recent window per sync
-# Teller error codes meaning the enrollment must be reconnected. VERIFY exact codes.
 TELLER_DISCONNECT_CODE_PREFIXES = ("enrollment.disconnected",)
+TELLER_RECONNECT_HTTP = (403,)  # invalid or revoked access token -> needs Connect again
+TELLER_ACCOUNT_GONE_HTTP = (410,)
 
-# Teller details.category -> our category. Anything else -> Other. VERIFY list.
+# Teller details.category -> our category. Anything else -> Other. Teller's documented values:
+# accommodation advertising bar charity clothing dining education electronics entertainment fuel
+# general groceries health home income insurance investment loan office phone service shopping
+# software sport tax transport transportation utilities
 TELLER_CATEGORY_MAP = {
     "groceries": "Groceries",
     "fuel": "Gas & Auto",
@@ -78,6 +87,8 @@ TELLER_CATEGORY_MAP = {
     "insurance": "Insurance",
     "income": "Income",
     "loan": "Debt Payment",
+    "advertising": "Business",
+    "office": "Business",
 }
 
 # ---- Tasks ------------------------------------------------------------------

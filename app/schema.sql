@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     status       TEXT NOT NULL DEFAULT 'inbox' CHECK (status IN ('inbox','next','doing','waiting','done')),
     due_date     TEXT,
     recur        TEXT CHECK (recur IN ('daily','weekdays','weekly','monthly')),
+    recur_day    INTEGER CHECK (recur_day BETWEEN 1 AND 31),  -- anchor day for monthly (no drift)
     created_at   TEXT NOT NULL,
     completed_at TEXT,
     source       TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','bill','notion')),

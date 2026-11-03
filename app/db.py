@@ -32,9 +32,19 @@ def close_db(_exc=None):
         db.close()
 
 
+# Additive migrations for databases created by an older schema.sql: (table, column, DDL).
+MIGRATIONS = (
+    ("tasks", "recur_day", "ALTER TABLE tasks ADD COLUMN recur_day INTEGER CHECK (recur_day BETWEEN 1 AND 31)"),
+)
+
+
 def init_schema(conn: sqlite3.Connection) -> None:
     sql = resources.files("app").joinpath("schema.sql").read_text()
     conn.executescript(sql)
+    for table, column, ddl in MIGRATIONS:
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in cols:
+            conn.execute(ddl)
     conn.commit()
 
 
@@ -52,6 +62,7 @@ def seed_defaults(conn: sqlite3.Connection) -> None:
         "totp_last_step": "0",
         "budget_allocations": json.dumps({k: 0 for k, _ in C.ALLOCATION_KEYS}),
         "payroll_match": "",
+        "paycheck_min": "0",
         "ef_goal": "0",
         "brief_rules": json.dumps(C.DEFAULT_BRIEF_RULES),
     }

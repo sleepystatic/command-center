@@ -18,7 +18,9 @@
       body: JSON.stringify({
         accessToken: enrollment.accessToken,
         enrollmentId: enrollment.enrollment && enrollment.enrollment.id,
-        institution: enrollment.enrollment && enrollment.enrollment.institution && enrollment.enrollment.institution.name
+        institution: enrollment.enrollment && enrollment.enrollment.institution && enrollment.enrollment.institution.name,
+        userId: enrollment.user && enrollment.user.id,
+        signatures: enrollment.signatures || []
       })
     }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (res) {
@@ -34,6 +36,7 @@
       applicationId: host.dataset.appId,
       environment: host.dataset.env,
       products: ["transactions", "balance"],
+      nonce: host.dataset.nonce,
       onSuccess: complete,
       onExit: function () { say("Closed."); }
     };

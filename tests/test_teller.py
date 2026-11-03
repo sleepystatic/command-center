@@ -119,7 +119,7 @@ def test_credit_sign_flag_off(tmp_path):
     cfg = load_config(make_env(tmp_path, TELLER_INVERT_CREDIT_SIGN="false"), load_dotenv_file=False)
     assert T.normalize_amount("18.00", "credit", cfg.TELLER_INVERT_CREDIT_SIGN) == 18.0
     assert T.normalize_amount("18.00", "credit", True) == -18.0
-    assert T.normalize_amount("-18.00", "depository", True) == -18.0
+    assert T.normalize_amount("-18.00", "depository", True) == -18.0  # credit flag never touches depository
 
 
 def test_resync_preserves_owner_fields_and_manual_category(tapp):
@@ -229,3 +229,78 @@ def test_connect_complete_requires_csrf(auth_client):
 ])
 def test_connect_complete_validates(auth_client, payload):
     assert auth_client.post("/finance/connect/complete", json=payload).status_code == 400
+
+
+# ---- Signatures, 403/410, depository flag ------------------------------------------
+def _signing_pair():
+    import base64
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    priv = Ed25519PrivateKey.generate()
+    raw = priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    pem = priv.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
+    return priv, base64.b64encode(raw).decode(), pem
+
+
+def _sign(priv, *parts):
+    import base64
+    return base64.b64encode(priv.sign(".".join(parts).encode())).decode()
+
+
+def test_signature_verification():
+    priv, b64key, pem = _signing_pair()
+    args = ("nonce1", "tok_synth", "usr_1", "enr_1", "development")
+    good = _sign(priv, *args)
+    for key in (b64key, pem):
+        assert T.verify_enrollment_signatures(key, ["junk", good], *args)
+    assert not T.verify_enrollment_signatures(b64key, [good], "other-nonce", *args[1:])
+    assert not T.verify_enrollment_signatures(b64key, [good], *args[:4], "sandbox")
+    assert not T.verify_enrollment_signatures(b64key, [], *args)
+    assert not T.verify_enrollment_signatures(b64key, [good], "", *args[1:])
+    assert not T.verify_enrollment_signatures("not-a-key", [good], *args)
+
+
+def test_connect_requires_valid_signature_when_key_set(auth_client, app, monkeypatch, db):
+    priv, b64key, _ = _signing_pair()
+    cfg = app.config["CC"]
+    monkeypatch.setitem(app.config, "CC", cfg.__class__(**{**cfg.__dict__, "TELLER_SIGNING_KEY": b64key}))
+    monkeypatch.setattr(T.TellerClient, "from_config",
+                        classmethod(lambda cls, token, session=None: T.TellerClient(
+                            token, cert=None, session=FakeSession({**FIXTURE, "/accounts": []}))))
+    html = auth_client.get("/finance/connect").get_data(as_text=True)
+    import re
+    nonce = re.search(r'data-nonce="([^"]+)"', html).group(1)
+    body = {"accessToken": "test_token_sig", "enrollmentId": "enr_sig", "userId": "usr_1"}
+    bad = auth_client.post("/finance/connect/complete", json={**body, "signatures": ["AAAA"]})
+    assert bad.status_code == 400 and bad.get_json()["error"] == "bad_signature"
+    # nonce is single-use: get a fresh one, then sign correctly
+    nonce = re.search(r'data-nonce="([^"]+)"', auth_client.get("/finance/connect").get_data(as_text=True)).group(1)
+    sig = _sign(priv, nonce, "test_token_sig", "usr_1", "enr_sig", "sandbox")
+    ok = auth_client.post("/finance/connect/complete", json={**body, "signatures": [sig]})
+    assert ok.status_code == 200
+    replay = auth_client.post("/finance/connect/complete", json={**body, "signatures": [sig]})
+    assert replay.status_code == 400  # nonce consumed
+
+
+def test_revoked_token_403_sets_reconnect(tapp):
+    conn, counts, _ = run_sync(tapp, error=(403, {"error": {"code": "forbidden"}}))
+    assert conn.execute("SELECT status FROM enrollments").fetchone()[0] == "reconnect"
+
+
+def test_closed_account_410_skipped(tapp):
+    class Gone(FakeSession):
+        def get(self, url, params=None, timeout=None):
+            if "acc_card1" in url:
+                return FakeResp(410, {"error": {"code": "gone"}})
+            return super().get(url, params, timeout)
+    with tapp.app_context():
+        conn = connect(tapp.config["CC"].DB_PATH)
+        enr = conn.execute("SELECT * FROM enrollments").fetchone()
+        counts = T.sync_enrollment(conn, enr, T.TellerClient("t", cert=None, session=Gone(FIXTURE)))
+    assert counts["accounts"] == 1 and counts["gone"] == 1 and "error" not in counts
+    assert conn.execute("SELECT status FROM enrollments").fetchone()[0] == "ok"
+
+
+def test_depository_flag():
+    assert T.normalize_amount("42.10", "depository", False, True) == -42.10
+    assert T.normalize_amount("42.10", "credit", False, True) == 42.10

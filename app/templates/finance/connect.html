@@ -9,7 +9,7 @@
 {% if not app_id %}
 <p class="flash flash-error">TELLER_APP_ID is not configured.</p>
 {% else %}
-<div id="teller" data-app-id="{{ app_id }}" data-env="{{ env }}" data-enrollment-id="{{ enrollment_id }}"
+<div id="teller" data-app-id="{{ app_id }}" data-env="{{ env }}" data-enrollment-id="{{ enrollment_id }}" data-nonce="{{ nonce }}"
      data-csrf="{{ csrf_token() }}" data-complete="{{ url_for('finance.connect_complete') }}"></div>
 <p class="muted">Teller Connect opens in a secure window. Your bank login goes to Teller, not this app.</p>
 <button type="button" id="teller-open" class="primary" disabled>Open Teller Connect</button>

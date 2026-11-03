@@ -6,7 +6,9 @@
 
 <form method="post" action="{{ url_for('settings.budget') }}" class="card">
   <h2>Budget</h2>{{ csrf() }}{{ here() }}
-  <label>Payroll match <input name="payroll_match" value="{{ payroll_match }}" maxlength="60" placeholder="Text in your paycheck deposit"></label>
+  <p class="muted small">A paycheck is a deposit to a checking account categorized <b>Income</b>. For a mobile check deposit, open it on Transactions and pick Income.</p>
+  <label>Minimum paycheck amount <input name="paycheck_min" inputmode="decimal" value="{{ paycheck_min }}"></label>
+  <label>Also treat deposits containing this text as paychecks (optional) <input name="payroll_match" value="{{ payroll_match }}" maxlength="60"></label>
   <div class="grid2">
   {% for k, label in C.ALLOCATION_KEYS %}
     <label>{{ label }} <input name="alloc_{{ k }}" inputmode="decimal" value="{{ alloc.get(k, 0) }}"></label>

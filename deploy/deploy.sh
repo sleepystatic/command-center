@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Ship code from the dev laptop to the Pi over Tailscale. Never ships secrets or data.
-#   PI=pi-hostname deploy/deploy.sh          (PI = the Pi's Tailscale MagicDNS name)
+# Ship code from the dev laptop (WSL on Windows) to the Pi over Tailscale. Never ships secrets or data.
+#   PI=user@pi-hostname deploy/deploy.sh     (pi-hostname = the Pi's Tailscale MagicDNS name)
+# First run on a fresh Pi only stages the code and runs deploy/install.sh; see docs/PI_SETUP.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-: "${PI:?Set PI to the Pi's Tailscale hostname, e.g. PI=commandcenter deploy/deploy.sh}"
+: "${PI:?Set PI=you@pi-tailscale-name, e.g. PI=me@commandcenter deploy/deploy.sh}"
 
 echo "==> Tests"
 python -m pytest -q || { echo "Tests failed; not deploying." >&2; exit 1; }
@@ -18,6 +19,11 @@ rsync -az --delete \
 
 echo "==> Install on Pi"
 ssh -t "$PI" 'set -e
+  if [ ! -x /opt/commandcenter/venv/bin/python ]; then
+    echo "First deploy: running install.sh"
+    sudo bash ~/cc-stage/deploy/install.sh
+    exit 0
+  fi
   sudo rsync -a --delete --exclude venv --exclude ".env*" ~/cc-stage/ /opt/commandcenter/
   sudo chown -R root:root /opt/commandcenter && sudo chmod -R go-w /opt/commandcenter
   sudo /opt/commandcenter/venv/bin/pip install -q --only-binary=cryptography -r /opt/commandcenter/requirements.txt

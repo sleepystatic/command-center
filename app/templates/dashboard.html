@@ -12,7 +12,7 @@
     {% if budget.period %}
       <span class="value {{ 'neg' if budget.left < 0 }}">{{ budget.left|money }}</span>
       <span class="sub">{{ budget.days_left }} days to payday</span>
-    {% else %}<span class="value">—</span><span class="sub">Set payroll match</span>{% endif %}
+    {% else %}<span class="value">—</span><span class="sub">Mark a paycheck as Income</span>{% endif %}
   </a>
   <a class="stat" href="{{ url_for('finance.credit') }}">
     <span class="label">Utilization</span>

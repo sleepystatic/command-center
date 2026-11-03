@@ -68,10 +68,11 @@ def update(task_id):
         abort(400)
     due = f_date("due_date")
     conn.execute(
-        "UPDATE tasks SET title=?, notes=?, area_id=?, priority=?, status=?, due_date=?, recur=? WHERE id=?",
+        "UPDATE tasks SET title=?, notes=?, area_id=?, priority=?, status=?, due_date=?, recur=?, recur_day=? "
+        "WHERE id=?",
         (f_str("title", 300, required=True), f_str("notes", 4000) or None, area_id,
          f_int("priority", lo=1, hi=4), f_choice("status", C.TASK_STATUSES),
-         due.isoformat() if due else None, recur, task_id),
+         due.isoformat() if due else None, recur, due.day if (recur == "monthly" and due) else None, task_id),
     )
     conn.commit()
     return safe_next("tasks.index")

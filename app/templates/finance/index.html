@@ -22,7 +22,7 @@
   <dl class="kv">{% for c, t in budget.categories %}<dt><a href="{{ url_for('finance.transactions', category=c) }}">{{ c }}</a></dt><dd>{{ t|money }}</dd>{% endfor %}</dl>
   {% endif %}
   {% else %}
-  <p class="muted">No paycheck found. Set the payroll match in <a href="{{ url_for('settings.index') }}">Settings</a> and mark your checking account's role.</p>
+  <p class="muted">No paycheck found. Set your checking accounts' role to <b>checking</b>, then categorize your paycheck deposit as <b>Income</b> on <a href="{{ url_for('finance.transactions') }}">Transactions</a>.</p>
   {% endif %}
 </section>
 

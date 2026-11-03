@@ -10,7 +10,7 @@ as an outside party to the owner's real data.**
 3. Steps that involve secrets are run **by the owner in his own separate terminal**, not in a Claude session: `set-password`, `setup-totp`, placing Teller certificates, `gmail-auth`, and filling in the env file. Claude writes the commands and instructions; the owner runs them.
 4. After go-live, Claude's access to the Pi is limited to: deploying code, `systemctl status`, and `journalctl -n 50` for app units. The app must never log amounts, merchants, balances, email senders/subjects, or tokens, so these logs stay safe to read.
 5. No telemetry, analytics, external fonts, CDNs, or error-reporting services. The only third-party script allowed anywhere is Teller Connect, and only on `/finance/connect`.
-6. Do not use any Gmail / Notion / Credit Karma / Drive connectors attached to a Claude session for this project.
+6. Never use Gmail, Credit Karma or Drive connectors for this project. Notion may be read (owner-approved) only for task/area structure and business-lead info; never read the owner's Notion finance pages, and never copy Notion content into the repo.
 
 ## Network — never violate
 7. The app binds to `127.0.0.1` only. Never `0.0.0.0`.
@@ -28,4 +28,5 @@ as an outside party to the owner's real data.**
 - Business logic lives in `app/services/*`; blueprints stay thin.
 - Run tests: `pip install -r requirements-dev.txt && pytest -q`. `deploy/deploy.sh` refuses to ship on failing tests.
 - No personal figures are hardcoded or seeded. Every budget default is 0 or blank.
-- Items marked `VERIFY` in `app/constants.py` (Teller details) must be checked against Teller's docs before go-live.
+- Teller details were verified against teller.io/docs on 2026-11-03 (see `app/constants.py`). Still checked at go-live: Connect frame origins (CSP) and the amount sign per account type (`TELLER_INVERT_*_SIGN`).
+- Dev laptop is Windows 11: develop and deploy from WSL2 (Ubuntu); see `docs/PI_SETUP.md`.

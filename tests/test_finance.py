@@ -44,11 +44,31 @@ def test_paycheck_only_on_checking_role(fin):
     assert F.current_period(fin, TODAY).start == date(2026, 11, 6)
 
 
-def test_no_payroll_match_means_no_period(fin):
+def test_no_income_and_no_match_means_no_period(fin):
     set_setting(fin, "payroll_match", "")
+    fin.execute("UPDATE transactions SET category='Other' WHERE id IN ('p0','p1')")
     assert F.current_period(fin, TODAY) is None
-    b = F.budget(fin, TODAY)
-    assert b.period is None
+    assert F.budget(fin, TODAY).period is None
+
+
+def test_paper_check_deposit_marked_income(fin):
+    # Mobile check deposit at a second checking account, no payroll text; owner categorized it Income.
+    set_setting(fin, "payroll_match", "")
+    add_account(fin, "chk2", "checking", ledger=0, available=0)
+    add_txn(fin, "mob", "chk2", "2026-11-09", 1320, "Income", description="MOBILE DEPOSIT")
+    p = F.current_period(fin, TODAY)
+    assert (p.start, p.paycheck) == (date(2026, 11, 9), 1320)
+
+
+def test_paycheck_min_ignores_small_income(fin):
+    set_setting(fin, "paycheck_min", "200")
+    add_txn(fin, "int", "chk", "2026-11-09", 0.42, "Income", description="INTEREST PAID")
+    assert F.current_period(fin, TODAY).start == date(2026, 11, 6)
+
+
+def test_side_income_is_not_a_paycheck(fin):
+    add_txn(fin, "side", "chk", "2026-11-09", 300, "Side Income", description="MOBILE DEPOSIT")
+    assert F.current_period(fin, TODAY).start == date(2026, 11, 6)
 
 
 def test_budget_left(fin):
