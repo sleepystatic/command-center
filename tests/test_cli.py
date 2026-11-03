@@ -83,3 +83,58 @@ def test_restore_requires_confirmation(app, tmp_path):
     target = tmp_path / "t.db"
     r = app.test_cli_runner().invoke(args=["restore", out, "--to", str(target)], input="n\n")
     assert r.exit_code != 0 and not target.exists()
+
+
+def test_doctor_reports_without_secrets(app):
+    from app.db import get_setting
+    r = app.test_cli_runner().invoke(args=["doctor"])
+    out = r.output
+    assert "OK   config" in out and "password set" in out and "totp set" in out
+    assert "teller signing key" in out
+    cfg = app.config["CC"]
+    conn = connect(cfg.DB_PATH)
+    for secret in (cfg.SECRET_KEY, cfg.ENCRYPTION_KEY, get_setting(conn, "password_hash"),
+                   get_setting(conn, "totp_secret_enc")):
+        assert secret not in out
+
+
+def test_doctor_flags_missing_cert(tmp_path):
+    from app import create_app
+    from app.config import load_config
+    from tests.conftest import make_env
+    env = make_env(tmp_path, TELLER_ENV="development", TELLER_CERT_PATH=str(tmp_path / "nope.pem"),
+                   TELLER_KEY_PATH=str(tmp_path / "nope.key"))
+    a = create_app(load_config(env, load_dotenv_file=False))
+    a.test_cli_runner().invoke(args=["init-db"])
+    r = a.test_cli_runner().invoke(args=["doctor"])
+    assert r.exit_code == 1 and "FAIL teller cert file — missing" in r.output
+
+
+def test_doctor_validates_real_cert_pair(tmp_path):
+    """Synthetic self-signed cert + key: mode, expiry and key match are checked."""
+    import datetime as dt
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+    from app import create_app
+    from app.config import load_config
+    from tests.conftest import make_env
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "synthetic")])
+    now = dt.datetime.now(dt.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(1).not_valid_before(now).not_valid_after(now + dt.timedelta(days=365))
+            .sign(key, hashes.SHA256()))
+    cp, kp = tmp_path / "c.pem", tmp_path / "k.pem"
+    cp.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    kp.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                     serialization.NoEncryption()))
+    os.chmod(cp, 0o600)
+    os.chmod(kp, 0o600)
+    a = create_app(load_config(make_env(tmp_path, TELLER_ENV="development", TELLER_CERT_PATH=str(cp),
+                                        TELLER_KEY_PATH=str(kp)), load_dotenv_file=False))
+    a.test_cli_runner().invoke(args=["init-db"])
+    out = a.test_cli_runner().invoke(args=["doctor"]).output
+    assert "OK   teller cert matches key" in out and "OK   teller cert expiry" in out
+    assert "-----BEGIN" not in out

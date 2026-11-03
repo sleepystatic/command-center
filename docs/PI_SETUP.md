@@ -1,6 +1,6 @@
 # Pi setup — step by step (Windows 11 laptop)
 
-About 2 hours the first time. Do the phases in order. 🔐 means it involves a secret: do it yourself and never paste the values into a Claude chat.
+About 2 hours the first time (less if you do Phase 0 first). Do the phases in order. 🔐 means it involves a secret: do it yourself and never paste the values into a Claude chat.
 
 Placeholders used below:
 
@@ -10,13 +10,54 @@ Placeholders used below:
 
 ---
 
+## Phase 0 — Do now, away from home (~1.5 h, laptop only)
+
+None of this needs the Pi. Doing it now means tonight is mostly copy-paste.
+
+1. **Phase A below** (WSL, Tailscale on laptop and phone, SSH key, clone, tests). Installing WSL needs one reboot.
+2. **Teller account** at teller.io. Create an application, then:
+   - Note the **Application ID**.
+   - Download the **certificate + private key** and keep them in Downloads for tonight.
+   - Note the **Token Signing Key**.
+3. **Sandbox smoke test.** This uses Teller's fake bank, so it involves no real data and it's safe to share screenshots with Claude. It answers tonight's open questions early.
+   1. In Ubuntu, in the repo folder:
+      ```bash
+      . .venv/bin/activate && cp .env.example .env && flask --app wsgi gen-keys
+      ```
+   2. Edit `.env` with `nano .env`. Paste the two keys and set:
+      - `CC_DB_PATH=./dev.db`
+      - `CC_BACKUP_DIR=./backups`
+      - `TELLER_APP_ID=<your app id>`
+      - `TELLER_ENV=sandbox`
+      - `TELLER_SIGNING_KEY=<token signing key>`
+   3. Set up the dev database and a throwaway login (use a dev-only password, not your real one):
+      ```bash
+      flask --app wsgi init-db && flask --app wsgi set-password && flask --app wsgi setup-totp
+      ```
+   4. Start the app:
+      ```bash
+      flask --app wsgi run --host 127.0.0.1 --port 8000
+      ```
+   5. In the Windows browser, open `http://127.0.0.1:8000`, log in, then go to **Money → Connect a bank**. Pick any bank and use username `username`, password `password`.
+   6. Tell Claude:
+      - (a) Did the Connect window open, or stay blank? If blank, press F12 → Console and copy the red CSP error.
+      - (b) Did saving work, or did it say `bad_signature`?
+      - (c) On Transactions, is a sandbox **card purchase** negative or positive? Is a sandbox **checking purchase** negative or positive?
+   7. Afterwards, delete the dev data:
+      ```bash
+      rm -f dev.db* && rm -rf backups
+      ```
+4. **Google Cloud**: do Phase G steps 1–3 now (project, Gmail API, consent screen **In production**, Desktop client JSON). Leave the JSON in Downloads for tonight.
+5. **Notion**: export Tasks as CSV (Phase H step 6) and leave it in Downloads.
+6. **Raspberry Pi Imager**: install it on Windows. If you have the SD card and a reader with you, do Phase B now too.
+
 ## Phase A — Laptop prep (WSL), ~20 min
 
 Everything laptop-side runs in **WSL (Ubuntu)**. Windows has no rsync and the deploy scripts are bash.
 
 1. In **PowerShell (Admin)**, install WSL, then reboot and create your Ubuntu user when it asks:
    ```powershell
-   wsl --install -d Ubuntu
+   wsl --install -d Ubuntu-24.04
    ```
 2. Let WSL reach your tailnet and the OAuth tunnel. In **PowerShell**, run:
    ```powershell
@@ -163,6 +204,11 @@ tailscale funnel status
 
 On your phone, with Tailscale on, open `https://commandcenter.<tailnet>.ts.net` and log in.
 
+**Checkpoint:** run the line below. Its output contains no secrets, so you can paste it to Claude if anything says FAIL. At this stage, Teller and Gmail lines will say WARN.
+```bash
+sudo cc-flask doctor
+```
+
 ## Phase F — Teller 🔐, ~15 min
 
 1. At teller.io → your application, note the **Application ID** and the **Token Signing Key**, and download the **certificate + private key**. They land in your Windows Downloads folder.
@@ -198,7 +244,11 @@ On your phone, with Tailscale on, open `https://commandcenter.<tailnet>.ts.net` 
    ```bash
    sudo systemctl restart commandcenter
    ```
-6. Optional: check which of your banks Teller supports.
+6. **Checkpoint:** run the line below. `teller mTLS reachability` should say `HTTP 401`, which means Teller accepted your certificate and is only missing a bank token, as expected.
+   ```bash
+   sudo cc-flask doctor --online
+   ```
+7. Optional: check which of your banks Teller supports.
    ```bash
    curl -s https://api.teller.io/institutions | python3 -c "import sys,json;[print(i['id'],i['name']) for i in json.load(sys.stdin) if any(k in i['name'].lower() for k in ('bmo','farmers','capital one','wells','chase'))]"
    ```
@@ -230,6 +280,7 @@ On your phone, with Tailscale on, open `https://commandcenter.<tailnet>.ts.net` 
    ```bash
    sudo systemctl restart commandcenter
    ```
+7. **Checkpoint:** run `sudo cc-flask doctor --online`. `gmail token refresh` should be OK. Then run `sudo systemctl start cc-job@brief.service` and open the Brief page.
 
 ## Phase H — Go-live on your phone, ~20 min
 
@@ -278,45 +329,13 @@ Over Tailscale, expect only 22 and 443:
 nmap -Pn -p 1-65535 commandcenter
 ```
 
-On the **Pi**:
+On the **Pi**, one script runs every other check: listeners, Funnel, Serve, firewall, SSH, permissions, services, timers, memory, clock, the backup → restore drill, `doctor --online` and recent logs.
 
 ```bash
-tailscale funnel status
+sudo bash /opt/commandcenter/deploy/acceptance.sh
 ```
 
-```bash
-sudo ss -ltnp | grep -E ':8000|:443'
-```
-
-```bash
-sudo stat -c '%a %U:%G %n' /var/lib/commandcenter/cc.db /etc/commandcenter/env /etc/commandcenter/teller/* /etc/commandcenter/google_client.json
-```
-
-The next command should print `ok` (the code isn't writable by the service user):
-
-```bash
-sudo -u commandcenter test -w /opt/commandcenter/wsgi.py && echo "BAD" || echo "ok"
-```
-
-```bash
-systemctl show commandcenter -p MemoryCurrent
-```
-
-Backup → restore drill (replace `<newest>` with the newest file name):
-
-```bash
-sudo systemctl start cc-job@backup.service && sudo ls -l /var/lib/commandcenter/backups
-```
-
-```bash
-sudo cc-flask restore /var/lib/commandcenter/backups/<newest> --to /var/lib/commandcenter/restore-test.db
-```
-
-```bash
-sudo rm /var/lib/commandcenter/restore-test.db
-```
-
-Reboot, then check that everything came back:
+Then reboot and confirm everything comes back:
 
 ```bash
 sudo reboot
@@ -326,9 +345,7 @@ sudo reboot
 systemctl is-active commandcenter && systemctl list-timers 'cc-*' --no-pager
 ```
 
-```bash
-journalctl -n 50 -u commandcenter -u 'cc-job@*' --no-pager
-```
+Paste Claude the laptop nmap/curl output, the acceptance report and the post-reboot lines.
 
 ## Later: Tailnet Lock
 

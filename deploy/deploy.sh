@@ -7,10 +7,14 @@ cd "$(dirname "$0")/.."
 : "${PI:?Set PI=you@pi-tailscale-name, e.g. PI=me@commandcenter deploy/deploy.sh}"
 
 echo "==> Tests"
-python -m pytest -q || { echo "Tests failed; not deploying." >&2; exit 1; }
+python3 -m pytest -q || { echo "Tests failed; not deploying." >&2; exit 1; }
+
+echo "==> Make sure the Pi has rsync (fresh Pi OS Lite may not)"
+ssh "$PI" 'command -v rsync >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q rsync; }'
 
 echo "==> Upload to staging"
 rsync -az --delete \
+  --include '.env.example' \
   --exclude '.git/' --exclude 'venv/' --exclude '.venv/' --exclude '__pycache__/' --exclude '.pytest_cache/' \
   --exclude 'tests/' --exclude '.env' --exclude '.env.*' --exclude '*.db' --exclude '*.db-*' --exclude '*.db.enc' \
   --exclude '*.pem' --exclude '*.key' --exclude '*.crt' --exclude 'client_secret*.json' --exclude 'credentials*.json' \

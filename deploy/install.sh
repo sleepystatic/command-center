@@ -8,6 +8,10 @@ set -euo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 APP=/opt/commandcenter DATA=/var/lib/commandcenter ETC=/etc/commandcenter
 
+echo "==> Packages"
+dpkg -s python3-venv rsync >/dev/null 2>&1 || { apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q python3-venv rsync; }
+[[ -f $SRC/.env.example ]] || { echo "Missing $SRC/.env.example (bad copy?)" >&2; exit 1; }
+
 echo "==> System user"
 id commandcenter >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --no-create-home --shell /usr/sbin/nologin commandcenter
 

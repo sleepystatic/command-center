@@ -23,7 +23,7 @@ def _cfg():
 
 def register(app):
     for cmd in (init_db, set_password, setup_totp, gen_keys, sync, brief, backup, restore,
-                gmail_auth, import_notion):
+                gmail_auth, import_notion, doctor):
         cmd.callback = with_appcontext(cmd.callback)
         app.cli.add_command(cmd)
 
@@ -224,3 +224,142 @@ def import_notion(csv_path, area_map):
     s = import_notion_csv(get_db(), csv_path, parse_area_map(area_map))
     click.echo(f"Imported {s['imported']}, skipped {s['skipped']}, unmatched areas {s['unmatched_areas']}.")
     click.echo(f"Mapped: {', '.join(s['mapped'])}. Ignored columns: {', '.join(s['ignored_columns']) or 'none'}.")
+
+
+# ---- Doctor -------------------------------------------------------------------
+def _mode(path: str) -> str:
+    return oct(os.stat(path).st_mode & 0o777)[2:]
+
+
+def run_doctor(online: bool = False) -> list[tuple[str, str, str]]:
+    """Return (status, check, detail) rows. Details never contain secrets, amounts, names or emails."""
+    from datetime import datetime, timezone
+
+    from .db import get_setting
+    from .services.teller import _load_ed25519_public_key
+
+    cfg = _cfg()
+    rows: list[tuple[str, str, str]] = []
+
+    def add(ok, name, detail="", warn=False):
+        rows.append(("OK" if ok else ("WARN" if warn else "FAIL"), name, detail))
+
+    add(True, "config", f"loaded; TELLER_ENV={cfg.TELLER_ENV}; tz={cfg.TIMEZONE}")
+
+    # Database
+    if os.path.exists(cfg.DB_PATH):
+        add(_mode(cfg.DB_PATH) == "600", "db file mode", _mode(cfg.DB_PATH))
+        add(os.stat(cfg.DB_PATH).st_uid == os.getuid(), "db owned by this user")
+        conn = get_db()
+        has_schema = bool(conn.execute("SELECT 1 FROM sqlite_master WHERE name='settings'").fetchone())
+        add(has_schema, "db schema", "" if has_schema else "run: sudo cc-flask init-db")
+        if has_schema:
+            add(bool(get_setting(conn, "password_hash")), "password set", "" if get_setting(conn, "password_hash")
+                else "run: sudo cc-flask set-password")
+            add(bool(get_setting(conn, "totp_secret_enc")), "totp set", "" if get_setting(conn, "totp_secret_enc")
+                else "run: sudo cc-flask setup-totp")
+            enr = conn.execute("SELECT status, COUNT(*) n FROM enrollments GROUP BY status").fetchall()
+            add(not any(r["status"] == "reconnect" for r in enr), "bank connections",
+                ", ".join(f"{r['status']}={r['n']}" for r in enr) or "none yet", warn=True)
+            for job in ("sync", "brief", "backup"):
+                r = conn.execute("SELECT ok, started_at, message FROM sync_log WHERE job=? ORDER BY id DESC LIMIT 1",
+                                 (job,)).fetchone()
+                if r:
+                    add(bool(r["ok"]), f"last {job}", f"{r['started_at']} {r['message'][:80]}", warn=True)
+                else:
+                    add(False, f"last {job}", "never ran", warn=True)
+    else:
+        add(False, "db file", "missing; run: sudo cc-flask init-db")
+
+    # Time (TOTP depends on it)
+    if os.path.isdir("/run/systemd"):
+        add(os.path.exists("/run/systemd/timesync/synchronized"), "clock synchronized",
+            "" if os.path.exists("/run/systemd/timesync/synchronized") else "check: timedatectl", warn=True)
+
+    # Teller
+    add(bool(cfg.TELLER_APP_ID), "teller app id", "" if cfg.TELLER_APP_ID else "set TELLER_APP_ID", warn=True)
+    cert_ok = False
+    if cfg.TELLER_CERT_PATH or cfg.TELLER_ENV != "sandbox":
+        from cryptography import x509
+        from cryptography.hazmat.primitives.serialization import load_pem_private_key
+        for label, path in (("teller cert", cfg.TELLER_CERT_PATH), ("teller key", cfg.TELLER_KEY_PATH)):
+            if path and os.path.exists(path):
+                readable = os.access(path, os.R_OK)
+                add(readable and _mode(path) == "600", f"{label} file", f"mode {_mode(path)}"
+                    + ("" if readable else ", not readable by this user"))
+            else:
+                add(False, f"{label} file", "missing")
+        try:
+            with open(cfg.TELLER_CERT_PATH, "rb") as f:
+                cert = x509.load_pem_x509_certificate(f.read())
+            with open(cfg.TELLER_KEY_PATH, "rb") as f:
+                key = load_pem_private_key(f.read(), password=None)
+            days = (cert.not_valid_after_utc - datetime.now(timezone.utc)).days
+            add(days > 30, "teller cert expiry", f"{days} days left", warn=days > 0)
+            same = cert.public_key().public_numbers() == key.public_key().public_numbers()
+            add(same, "teller cert matches key")
+            cert_ok = same
+        except Exception as e:
+            add(False, "teller cert/key parse", type(e).__name__)
+    if cfg.TELLER_SIGNING_KEY:
+        try:
+            _load_ed25519_public_key(cfg.TELLER_SIGNING_KEY)
+            add(True, "teller signing key", "parses")
+        except Exception as e:
+            add(False, "teller signing key", f"does not parse ({type(e).__name__})")
+    else:
+        add(False, "teller signing key", "not set (signature check off)", warn=True)
+    if online:
+        import requests
+        try:
+            r = requests.get(C.TELLER_API_BASE + "/accounts", timeout=20,
+                             cert=(cfg.TELLER_CERT_PATH, cfg.TELLER_KEY_PATH) if cert_ok else None)
+            # With a valid cert and no token Teller answers 401; a missing/bad cert gives 400.
+            add(r.status_code == 401 if cert_ok else r.status_code in (400, 401), "teller mTLS reachability",
+                f"HTTP {r.status_code}")
+        except Exception as e:
+            add(False, "teller mTLS reachability", type(e).__name__)
+
+    # Gmail
+    gpath = cfg.GOOGLE_CLIENT_SECRETS_PATH
+    if gpath:
+        ok = os.path.exists(gpath) and os.access(gpath, os.R_OK)
+        add(ok and _mode(gpath) == "600", "google client file", f"mode {_mode(gpath)}" if os.path.exists(gpath)
+            else "missing")
+    else:
+        add(False, "google client file", "GOOGLE_CLIENT_SECRETS_PATH not set", warn=True)
+    if os.path.exists(cfg.DB_PATH):
+        tok = bool(get_setting(get_db(), "gmail_token_enc"))
+        add(tok, "gmail authorized", "" if tok else "run: sudo cc-flask gmail-auth", warn=True)
+        if tok and online:
+            from .services.gmail import GmailError, load_session
+            try:
+                load_session(get_db())
+                add(True, "gmail token refresh")
+            except GmailError as e:
+                add(False, "gmail token refresh", str(e))
+
+    # Backups
+    if cfg.BACKUP_DIR:
+        exists = os.path.isdir(cfg.BACKUP_DIR)
+        files = sorted(glob.glob(os.path.join(cfg.BACKUP_DIR, "cc-*.db.enc"))) if exists else []
+        add(exists and os.access(cfg.BACKUP_DIR, os.W_OK), "backup dir writable")
+        add(bool(files), "backups present", f"{len(files)} file(s), newest {os.path.basename(files[-1])}"
+            if files else "none yet", warn=True)
+    else:
+        add(False, "backup dir", "CC_BACKUP_DIR not set")
+    if cfg.BACKUP_USB_DIR:
+        add(os.path.ismount(cfg.BACKUP_USB_DIR), "usb backup mounted", warn=True)
+    return rows
+
+
+@click.command("doctor")
+@click.option("--online", is_flag=True, help="Also test Teller mTLS and Gmail token refresh over the network.")
+def doctor(online):
+    """Check configuration. Output contains no secrets or personal data: safe to share."""
+    rows = run_doctor(online)
+    for status, name, detail in rows:
+        click.echo(f"{status:<4} {name}" + (f" — {detail}" if detail else ""))
+    fails = sum(1 for r in rows if r[0] == "FAIL")
+    click.echo(f"\n{fails} problem(s), {sum(1 for r in rows if r[0] == 'WARN')} warning(s).")
+    sys.exit(1 if fails else 0)

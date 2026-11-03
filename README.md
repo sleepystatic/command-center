@@ -60,6 +60,8 @@ A paycheck is a deposit to a **checking**-role account categorized **Income** an
 
 ## Operations
 
+- **Health check:** run `sudo cc-flask doctor --online`. It prints PASS/WARN/FAIL lines with no secrets or personal data, so the output is safe to share. The full acceptance report comes from `sudo bash /opt/commandcenter/deploy/acceptance.sh`.
+
 - **Deploy from the laptop:** `PI=<you>@commandcenter deploy/deploy.sh` (from WSL). It runs the tests, rsyncs code without secrets or data, pip-installs, runs `init-db` (idempotent) and restarts.
 - **Logs:**
   ```bash

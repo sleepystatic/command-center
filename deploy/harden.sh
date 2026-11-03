@@ -8,13 +8,23 @@ set -euo pipefail
 command -v tailscale >/dev/null || { echo "Install and log in to Tailscale first (see README)." >&2; exit 1; }
 ip link show tailscale0 >/dev/null 2>&1 || { echo "tailscale0 interface not found. Is Tailscale up?" >&2; exit 1; }
 
-# Safety: refuse to lock ourselves out if this SSH session isn't coming over the tailnet (100.64.0.0/10).
-if [[ -n "${SSH_CONNECTION:-}" && "${1:-}" != "--i-am-on-tailscale" ]]; then
-  client_ip=${SSH_CONNECTION%% *}
-  if ! python3 -c "import ipaddress,sys; sys.exit(0 if ipaddress.ip_address('$client_ip') in ipaddress.ip_network('100.64.0.0/10') or ipaddress.ip_address('$client_ip') in ipaddress.ip_network('fd7a:115c:a1e0::/48') else 1)"; then
-    echo "This SSH session comes from $client_ip, not Tailscale. Reconnect via the Pi's Tailscale name/IP and rerun." >&2
+# Safety: refuse to lock ourselves out if this SSH session isn't coming over the tailnet.
+# sudo's env_reset drops SSH_CONNECTION, so fall back to the login record of this terminal.
+client_ip="${SSH_CONNECTION%% *}"
+if [[ -z $client_ip ]]; then
+  client_ip=$(who -m --ips 2>/dev/null | awk '{print $NF}' | tr -d '()')
+fi
+if [[ "${1:-}" != "--i-am-on-tailscale" ]]; then
+  if [[ -z $client_ip ]]; then
+    echo "Can't tell where this session comes from. If you're on the Pi's own keyboard/screen or certain you're" >&2
+    echo "connected over Tailscale, rerun with: sudo bash $0 --i-am-on-tailscale" >&2
     exit 1
   fi
+  if ! python3 -c "import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); sys.exit(0 if any(a in ipaddress.ip_network(n) for n in ('100.64.0.0/10','fd7a:115c:a1e0::/48')) else 1)" "$client_ip"; then
+    echo "This SSH session comes from $client_ip, not Tailscale. Reconnect with: ssh <you>@<pi-tailscale-name>, then rerun." >&2
+    exit 1
+  fi
+  echo "Session is on Tailscale ($client_ip). Continuing."
 fi
 
 echo "==> Packages"
