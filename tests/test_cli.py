@@ -138,3 +138,17 @@ def test_doctor_validates_real_cert_pair(tmp_path):
     out = a.test_cli_runner().invoke(args=["doctor"]).output
     assert "OK   teller cert matches key" in out and "OK   teller cert expiry" in out
     assert "-----BEGIN" not in out
+
+
+def test_keygen_runs_without_config(tmp_path):
+    """First-time key generation must work before any env/config exists."""
+    import subprocess
+    import sys
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CC_", "TELLER_"))}
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    r = subprocess.run([sys.executable, "-m", "app.keygen"], cwd=root, env=env, capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0, r.stderr
+    keys = dict(line.split("=", 1) for line in r.stdout.strip().splitlines())
+    assert len(keys["CC_SECRET_KEY"]) >= 32
+    Fernet(keys["CC_ENCRYPTION_KEY"].encode())

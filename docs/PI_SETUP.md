@@ -22,7 +22,7 @@ None of this needs the Pi. Doing it now means tonight is mostly copy-paste.
 3. **Sandbox smoke test.** This uses Teller's fake bank, so it involves no real data and it's safe to share screenshots with Claude. It answers tonight's open questions early.
    1. In Ubuntu, in the repo folder:
       ```bash
-      . .venv/bin/activate && cp .env.example .env && flask --app wsgi gen-keys
+      . .venv/bin/activate && cp .env.example .env && python3 -m app.keygen
       ```
    2. Edit `.env` with `nano .env`. Paste the two keys and set:
       - `CC_DB_PATH=./dev.db`
@@ -159,7 +159,7 @@ In **Raspberry Pi Imager** (Windows):
 On the Pi:
 
 ```bash
-sudo cc-flask gen-keys
+cd /opt/commandcenter && sudo venv/bin/python -m app.keygen && cd ~
 ```
 
 Copy both lines it prints. Save `CC_ENCRYPTION_KEY` in your **password manager**: without it, backups can't be restored.

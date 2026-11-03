@@ -58,7 +58,7 @@ systemctl enable commandcenter.service cc-sync.timer cc-brief.timer cc-backup.ti
 cat <<MSG
 
 Installed. Next steps (README "First run"):
-  1. sudo cc-flask gen-keys            # copy the two values
+  1. cd $APP && sudo venv/bin/python -m app.keygen   # copy the two values
   2. sudoedit $ETC/env                 # paste keys, fill the rest
   3. sudo cc-flask init-db
   4. sudo cc-flask set-password        # owner, in your own terminal

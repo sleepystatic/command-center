@@ -39,11 +39,10 @@ def init_db():
 
 @click.command("gen-keys")
 def gen_keys():
-    """Print fresh CC_SECRET_KEY and CC_ENCRYPTION_KEY values (OWNER runs; paste into env file)."""
-    import secrets
-    from cryptography.fernet import Fernet
-    click.echo(f"CC_SECRET_KEY={secrets.token_urlsafe(48)}")
-    click.echo(f"CC_ENCRYPTION_KEY={Fernet.generate_key().decode()}")
+    """Print fresh keys (for rotation). First-time setup: `python3 -m app.keygen` (needs no config)."""
+    from .keygen import new_keys
+    for k, v in new_keys().items():
+        click.echo(f"{k}={v}")
 
 
 @click.command("set-password")

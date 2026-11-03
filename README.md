@@ -39,7 +39,7 @@ pytest -q
 Local run against the Teller **sandbox**, with a throwaway DB. First generate keys:
 
 ```bash
-cp .env.example .env && flask --app wsgi gen-keys
+cp .env.example .env && python3 -m app.keygen
 ```
 
 Paste both keys into `.env` and set `CC_DB_PATH=./dev.db`, `TELLER_APP_ID=<your app id>` and `TELLER_ENV=sandbox`. Then:
