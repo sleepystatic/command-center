@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, here, category_select %}
+{% block title %}Transactions{% endblock %}
+{% block content %}
+<h1>Transactions</h1>
+{% include "finance/_nav.html" %}
+<form method="get" class="filters">
+  <select name="days">{% for d in (7, 14, 30, 60, 90) %}<option value="{{ d }}"{% if d == days %} selected{% endif %}>{{ d }} days</option>{% endfor %}</select>
+  <select name="account"><option value="">All accounts</option>{% for a in accounts %}<option value="{{ a.id }}"{% if a.id == account %} selected{% endif %}>{{ a.name }}{% if a.last_four %} ··{{ a.last_four }}{% endif %}</option>{% endfor %}</select>
+  {{ category_select('category', category, blank=True) }}
+  <button type="submit">Filter</button>
+</form>
+<ul class="txns">
+{% for t in rows %}
+  <li class="{{ 'pending' if t.status == 'pending' }}">
+    <div class="line">
+      <span class="desc">{{ t.counterparty or t.description }}</span>
+      <span class="amt {{ 'pos' if t.amount > 0 else '' }}">{{ t.amount|money }}</span>
+    </div>
+    <div class="meta">{{ t.date }} · {{ t.account_name }}{% if t.last_four %} ··{{ t.last_four }}{% endif %}{% if t.status == 'pending' %} · pending{% endif %}
+      {% if t.counterparty and t.description and t.description != t.counterparty %}<br><span class="small">{{ t.description }}</span>{% endif %}</div>
+    <details>
+      <summary>{{ t.category or 'Other' }}{% if t.category_source != 'auto' %} <span class="muted small">({{ t.category_source }})</span>{% endif %}</summary>
+      <form method="post" action="{{ url_for('finance.set_category', txn_id=t.id) }}" class="stack">
+        {{ csrf() }}{{ here() }}
+        {{ category_select('category', t.category) }}
+        <label class="check-label"><input type="checkbox" name="make_rule" value="1"> Always categorize this merchant</label>
+        <input name="pattern" maxlength="100" placeholder="Match text (default: merchant name)">
+        <button type="submit">Save</button>
+      </form>
+    </details>
+  </li>
+{% else %}<li class="muted">No transactions.</li>{% endfor %}
+</ul>
+{% endblock %}

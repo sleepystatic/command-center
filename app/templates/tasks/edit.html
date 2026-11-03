@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, post_button %}
+{% block title %}Edit task{% endblock %}
+{% block content %}
+<h1>Edit task</h1>
+<form method="post" action="{{ url_for('tasks.update', task_id=t.id) }}" class="card">
+  {{ csrf() }}<input type="hidden" name="next" value="{{ url_for('tasks.index') }}">
+  <label>Title <input name="title" value="{{ t.title }}" required maxlength="300"></label>
+  <label>Notes <textarea name="notes" rows="3" maxlength="4000">{{ t.notes or '' }}</textarea></label>
+  <div class="grid2">
+    <label>Status <select name="status">{% for s in C.TASK_STATUSES %}<option{% if s == t.status %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+    <label>Priority <select name="priority"><option value="">Area tier ({{ t.area_tier or 4 }})</option>
+      {% for p in range(1, 5) %}<option value="{{ p }}"{% if p == t.priority %} selected{% endif %}>P{{ p }}</option>{% endfor %}</select></label>
+    <label>Area <select name="area_id"><option value="">None</option>
+      {% for a in areas %}<option value="{{ a.id }}"{% if a.id == t.area_id %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</select></label>
+    <label>Due <input type="date" name="due_date" value="{{ t.due_date or '' }}"></label>
+    <label>Repeat <select name="recur"><option value="">Never</option>
+      {% for r in C.TASK_RECUR %}<option{% if r == t.recur %} selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
+  </div>
+  <button type="submit" class="primary">Save</button>
+</form>
+<div class="row">
+  {% if t.status != 'done' %}{{ post_button(url_for('tasks.done', task_id=t.id), 'Complete') }}{% endif %}
+  {{ post_button(url_for('tasks.delete', task_id=t.id), 'Delete', 'danger', 'Delete this task?') }}
+</div>
+{% if t.source == 'bill' %}<p class="muted small">Created from a bill ({{ t.bill_month }}). Completing it marks that month paid.</p>{% endif %}
+{% endblock %}

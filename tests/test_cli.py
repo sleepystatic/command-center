@@ -1,0 +1,85 @@
+import os
+import stat
+
+import click
+import pytest
+from cryptography.fernet import Fernet
+
+from app.cli import make_backup, restore_backup
+from app.db import connect
+
+
+def test_init_db_idempotent(app):
+    runner = app.test_cli_runner()
+    for _ in range(2):
+        r = runner.invoke(args=["init-db"])
+        assert r.exit_code == 0, r.output
+    conn = connect(app.config["CC"].DB_PATH)
+    assert conn.execute("SELECT COUNT(*) FROM areas").fetchone()[0] == 8
+    assert conn.execute("SELECT COUNT(*) FROM tasks WHERE title='Log credit score'").fetchone()[0] == 1
+    # No personal figures seeded
+    assert conn.execute("SELECT value FROM settings WHERE key='payroll_match'").fetchone()[0] == ""
+    assert conn.execute("SELECT COUNT(*) FROM bills").fetchone()[0] == 0
+
+
+def test_db_file_mode_600(app):
+    mode = stat.S_IMODE(os.stat(app.config["CC"].DB_PATH).st_mode)
+    assert mode == 0o600
+
+
+def test_gen_keys_valid(app):
+    out = app.test_cli_runner().invoke(args=["gen-keys"]).output
+    keys = dict(line.split("=", 1) for line in out.strip().splitlines())
+    assert len(keys["CC_SECRET_KEY"]) >= 32
+    Fernet(keys["CC_ENCRYPTION_KEY"].encode())
+
+
+def test_backup_restore_round_trip(app, tmp_path):
+    cfg = app.config["CC"]
+    conn = connect(cfg.DB_PATH)
+    conn.execute("INSERT INTO tasks(title, status, created_at) VALUES ('synthetic backup marker','inbox','x')")
+    conn.commit()
+    with app.app_context():
+        out = make_backup(cfg.DB_PATH, cfg.BACKUP_DIR, stamp="20261103")
+        assert stat.S_IMODE(os.stat(out).st_mode) == 0o600
+        with open(out, "rb") as f:
+            assert b"synthetic backup marker" not in f.read()  # encrypted
+        target = str(tmp_path / "restored.db")
+        restore_backup(out, target)
+    r = connect(target)
+    assert r.execute("SELECT 1 FROM tasks WHERE title='synthetic backup marker'").fetchone()
+    assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
+
+
+def test_backup_retention(app):
+    cfg = app.config["CC"]
+    with app.app_context():
+        for d in range(1, 18):
+            make_backup(cfg.DB_PATH, cfg.BACKUP_DIR, stamp=f"202611{d:02d}")
+    files = sorted(os.listdir(cfg.BACKUP_DIR))
+    assert len(files) == 14 and files[0] == "cc-20261104.db.enc"
+
+
+def test_restore_wrong_key_changes_nothing(app, tmp_path):
+    cfg = app.config["CC"]
+    with app.app_context():
+        out = make_backup(cfg.DB_PATH, cfg.BACKUP_DIR, stamp="20261103")
+    other_key = Fernet.generate_key().decode()
+    target = tmp_path / "keep.db"
+    target.write_bytes(b"original")
+    with app.app_context():
+        app.config["CC"] = cfg.__class__(**{**cfg.__dict__, "ENCRYPTION_KEY": other_key})
+        with pytest.raises(click.ClickException):
+            restore_backup(out, str(target))
+        app.config["CC"] = cfg
+    assert target.read_bytes() == b"original"
+    assert not os.path.exists(str(target) + ".restore-tmp")
+
+
+def test_restore_requires_confirmation(app, tmp_path):
+    cfg = app.config["CC"]
+    with app.app_context():
+        out = make_backup(cfg.DB_PATH, cfg.BACKUP_DIR, stamp="20261103")
+    target = tmp_path / "t.db"
+    r = app.test_cli_runner().invoke(args=["restore", out, "--to", str(target)], input="n\n")
+    assert r.exit_code != 0 and not target.exists()

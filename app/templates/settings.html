@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, here, post_button %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+
+<form method="post" action="{{ url_for('settings.budget') }}" class="card">
+  <h2>Budget</h2>{{ csrf() }}{{ here() }}
+  <label>Payroll match <input name="payroll_match" value="{{ payroll_match }}" maxlength="60" placeholder="Text in your paycheck deposit"></label>
+  <div class="grid2">
+  {% for k, label in C.ALLOCATION_KEYS %}
+    <label>{{ label }} <input name="alloc_{{ k }}" inputmode="decimal" value="{{ alloc.get(k, 0) }}"></label>
+  {% endfor %}
+    <label>Emergency fund goal <input name="ef_goal" inputmode="decimal" value="{{ ef_goal }}"></label>
+  </div>
+  <button type="submit">Save</button>
+</form>
+
+<section class="card">
+  <h2>Areas</h2>
+  <p class="muted small">Tier 1 money leaks · 2 more money · 3 vehicles/personal · 4 creative</p>
+  {% for a in areas %}
+  <form method="post" action="{{ url_for('settings.update_area', area_id=a.id) }}" class="row">
+    {{ csrf() }}{{ here() }}
+    <input name="name" value="{{ a.name }}" maxlength="40" required aria-label="Name">
+    <select name="tier" aria-label="Tier">{% for t in range(1, 5) %}<option{% if t == a.tier %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+    <input name="sort" value="{{ a.sort }}" inputmode="numeric" class="w3" aria-label="Sort">
+    <button type="submit">Save</button>
+  </form>
+  {{ post_button(url_for('settings.delete_area', area_id=a.id), 'Delete ' ~ a.name, 'link danger', 'Delete area? Tasks keep existing without an area.') }}
+  {% endfor %}
+  <form method="post" action="{{ url_for('settings.add_area') }}" class="row">
+    {{ csrf() }}{{ here() }}
+    <input name="name" maxlength="40" required placeholder="New area">
+    <select name="tier">{% for t in range(1, 5) %}<option>{{ t }}</option>{% endfor %}</select>
+    <button type="submit">Add</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Merchant rules</h2>
+  <ul class="plain">{% for r in rules %}<li><code>{{ r.pattern }}</code> → {{ r.category }}
+    {{ post_button(url_for('settings.delete_rule', rule_id=r.id), '×', 'link', 'Delete rule?') }}</li>{% endfor %}</ul>
+  <p class="muted small">Add rules from a transaction's category menu.</p>
+</section>
+
+<form method="post" action="{{ url_for('settings.brief_rules') }}" class="card">
+  <h2>Brief rules</h2>{{ csrf() }}{{ here() }}
+  {% for k, vals in brief_rules.items() %}
+  <label>{{ k.replace('_', ' ')|capitalize }} <textarea name="{{ k }}" rows="2">{{ vals|join(', ') }}</textarea></label>
+  {% endfor %}
+  <button type="submit">Save</button>
+</form>
+
+<section class="card">
+  <h2>Bank connections</h2>
+  <ul class="plain">{% for e in enrollments %}<li>{{ e.institution or e.id }} · {{ e.status }}
+    {{ post_button(url_for('settings.delete_enrollment', enrollment_id=e.id), 'Remove', 'link danger', 'Remove this bank and ALL its stored accounts and transactions?') }}</li>
+  {% else %}<li class="muted">None</li>{% endfor %}</ul>
+</section>
+
+<section class="card">
+  <h2>Security</h2>
+  {{ post_button(url_for('auth.logout_all'), 'Log out everywhere', 'danger', 'Sign out every device, including this one?') }}
+</section>
+
+<section class="card">
+  <h2>Job log</h2>
+  <ul class="plain small">{% for l in log %}<li>{{ l.started_at }} · {{ l.job }} · {{ 'ok' if l.ok else 'FAILED' }} · {{ l.message }}</li>{% else %}<li class="muted">No jobs yet.</li>{% endfor %}</ul>
+</section>
+{% endblock %}

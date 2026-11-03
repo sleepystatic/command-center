@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "_macros.html" import post_button %}
+{% block title %}Money{% endblock %}
+{% block content %}
+<h1>Money</h1>
+{% include "finance/_nav.html" %}
+
+<section class="card">
+  <h2>This paycheck</h2>
+  {% if budget.period %}
+  <p class="muted small">{{ budget.period.start }} → {{ budget.period.end }} · {{ budget.days_left }} days left</p>
+  <dl class="kv">
+    <dt>Paycheck</dt><dd>{{ budget.period.paycheck|money }}</dd>
+    {% for k, label in C.ALLOCATION_KEYS %}{% if budget.allocations[k] %}<dt>− {{ label }}</dt><dd>{{ budget.allocations[k]|money }}</dd>{% endif %}{% endfor %}
+    <dt>Living budget</dt><dd>{{ budget.living|money }}</dd>
+    <dt>Spent</dt><dd>{{ budget.spent|money }}</dd>
+    <dt><b>Left</b></dt><dd class="{{ 'neg' if budget.left < 0 }}"><b>{{ budget.left|money }}</b></dd>
+  </dl>
+  {% if budget.living > 0 %}<meter min="0" max="{{ budget.living }}" low="{{ budget.living * 0.75 }}" high="{{ budget.living * 0.9 }}" optimum="0" value="{{ [budget.spent, 0]|max }}"></meter>{% endif %}
+  {% if budget.categories %}
+  <h3>By category</h3>
+  <dl class="kv">{% for c, t in budget.categories %}<dt><a href="{{ url_for('finance.transactions', category=c) }}">{{ c }}</a></dt><dd>{{ t|money }}</dd>{% endfor %}</dl>
+  {% endif %}
+  {% else %}
+  <p class="muted">No paycheck found. Set the payroll match in <a href="{{ url_for('settings.index') }}">Settings</a> and mark your checking account's role.</p>
+  {% endif %}
+</section>
+
+{% if budget.card_alerts %}
+<section class="card warn">
+  <h2>Card purchases this paycheck</h2>
+  <ul class="plain">{% for t in budget.card_alerts %}<li>{{ t.date }} · {{ t.counterparty or t.description }} · {{ t.amount|money }} <span class="muted">({{ t.account_name }})</span></li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+<section class="stats">
+  <a class="stat {{ 'leak' if fees > 0 }}" href="{{ url_for('finance.transactions', category='Fees & Interest') }}"><span class="label">Money leaks (month)</span><span class="value">{{ fees|money }}</span></a>
+  <a class="stat" href="{{ url_for('finance.credit') }}"><span class="label">Utilization</span><span class="value">{{ util.overall|pct }}</span>
+    <span class="sub">{% if util.payoff_target %}Target: {{ util.payoff_target.name }}{% endif %}</span></a>
+  <div class="stat"><span class="label">Emergency fund</span><span class="value">{{ ef.balance|money }}</span>
+    <span class="sub">{% if ef.goal %}of {{ ef.goal|money }} ({{ ef.pct|pct }}){% else %}Set a goal in Settings{% endif %}</span></div>
+</section>
+
+{% if upcoming %}
+<section class="card">
+  <h2>Upcoming costs</h2>
+  <dl class="kv">{% for u in upcoming %}<dt>{{ u.name }} <span class="muted small">{{ u.due_date }}</span></dt><dd>{{ u.per_paycheck|money }}/paycheck</dd>{% endfor %}</dl>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Banks</h2>
+  <ul class="plain">
+  {% for e in enrollments %}
+    <li>{{ e.institution or 'Bank' }} —
+      {% if e.status == 'reconnect' %}<a href="{{ url_for('finance.connect', enrollment_id=e.id) }}">Reconnect</a>
+      {% else %}synced {{ e.last_sync_at or 'never' }}{% endif %}
+      {% if e.last_error %}<span class="muted small">({{ e.last_error }})</span>{% endif %}</li>
+  {% else %}<li class="muted">No banks connected.</li>{% endfor %}
+  </ul>
+  <div class="row">
+    {{ post_button(url_for('finance.sync_now'), 'Sync now', 'primary') }}
+    <a class="button" href="{{ url_for('finance.connect') }}">Connect a bank</a>
+  </div>
+</section>
+{% endblock %}

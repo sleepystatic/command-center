@@ -1,0 +1,11 @@
+[Unit]
+Description=Command Center: Bank sync at 06:00 and 18:00
+
+[Timer]
+OnCalendar=*-*-* 06,18:00:00 America/Los_Angeles
+Persistent=true
+RandomizedDelaySec=60
+Unit=cc-job@sync.service
+
+[Install]
+WantedBy=timers.target

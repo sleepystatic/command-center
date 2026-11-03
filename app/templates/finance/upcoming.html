@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, here, post_button %}
+{% block title %}Upcoming costs{% endblock %}
+{% block content %}
+<h1>Upcoming costs</h1>
+{% include "finance/_nav.html" %}
+{% for u in rows %}
+<details class="card">
+  <summary><b>{{ u.name }}</b> · due {{ u.due_date }} · {{ u.per_paycheck|money }}/paycheck</summary>
+  <meter min="0" max="{{ u.amount_needed or 1 }}" value="{{ u.saved }}"></meter>
+  <p class="small">{{ u.saved|money }} of {{ u.amount_needed|money }} saved · {{ u.status }}</p>
+  <form method="post" action="{{ url_for('finance.update_upcoming', cost_id=u.id) }}" class="grid2">
+    {{ csrf() }}{{ here() }}
+    <label>Name <input name="name" value="{{ u.name }}" required maxlength="80"></label>
+    <label>Due <input type="date" name="due_date" value="{{ u.due_date }}" required></label>
+    <label>Needed <input name="amount_needed" inputmode="decimal" value="{{ u.amount_needed }}" required></label>
+    <label>Saved <input name="saved" inputmode="decimal" value="{{ u.saved }}"></label>
+    <label>Status <select name="status">{% for s in ('saving', 'ready', 'paid') %}<option{% if s == u.status %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+    <button type="submit">Save</button>
+  </form>
+  {{ post_button(url_for('finance.delete_upcoming', cost_id=u.id), 'Delete', 'danger', 'Delete this cost?') }}
+</details>
+{% else %}<p class="muted">Nothing planned.</p>{% endfor %}
+<form method="post" action="{{ url_for('finance.add_upcoming') }}" class="card grid2">
+  <h2>Add cost</h2>{{ csrf() }}{{ here() }}
+  <label>Name <input name="name" required maxlength="80"></label>
+  <label>Due <input type="date" name="due_date" required></label>
+  <label>Needed <input name="amount_needed" inputmode="decimal" required></label>
+  <label>Saved <input name="saved" inputmode="decimal"></label>
+  <button type="submit" class="primary">Add</button>
+</form>
+{% if paid %}<h3>Paid</h3><ul class="plain muted">{% for p in paid %}<li>{{ p.name }} · {{ p.due_date }}</li>{% endfor %}</ul>{% endif %}
+{% endblock %}

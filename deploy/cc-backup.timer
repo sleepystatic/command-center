@@ -1,0 +1,11 @@
+[Unit]
+Description=Command Center: Encrypted backup at 03:00
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 America/Los_Angeles
+Persistent=true
+RandomizedDelaySec=60
+Unit=cc-job@backup.service
+
+[Install]
+WantedBy=timers.target

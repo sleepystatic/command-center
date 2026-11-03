@@ -1,0 +1,44 @@
+[Unit]
+Description=Command Center job: flask %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=600
+User=commandcenter
+Group=commandcenter
+EnvironmentFile=/etc/commandcenter/env
+WorkingDirectory=/opt/commandcenter
+ExecStart=/opt/commandcenter/venv/bin/flask --app wsgi %i
+
+# --- Same sandbox as the web unit ---
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/commandcenter
+# Optional USB backup target (the "-" means: ignore if it doesn't exist). Must match CC_BACKUP_USB_DIR.
+ReadWritePaths=-/mnt/cc-backup
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+MemoryMax=300M
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged

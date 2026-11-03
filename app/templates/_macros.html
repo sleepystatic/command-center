@@ -1,0 +1,43 @@
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+
+{% macro here() %}<input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">{% endmacro %}
+
+{% macro post_button(action, label, cls='', confirm=None) %}
+<form method="post" action="{{ action }}" class="inline"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}>
+  {{ csrf() }}{{ here() }}<button type="submit" class="{{ cls }}">{{ label }}</button>
+</form>
+{% endmacro %}
+
+{% macro quick_add() %}
+<form method="post" action="{{ url_for('tasks.add') }}" class="quickadd">
+  {{ csrf() }}{{ here() }}
+  <input name="text" required maxlength="500" autocomplete="off" enterkeyhint="done"
+         placeholder="Add task  !1 #area ^fri *weekly" aria-label="Quick add task">
+  <button type="submit">Add</button>
+</form>
+{% endmacro %}
+
+{% macro task_row(t, today) %}
+<li class="task p{{ t.eff_priority }}{% if t.due_date and t.due_date < today.isoformat() %} overdue{% endif %}">
+  <form method="post" action="{{ url_for('tasks.done', task_id=t.id) }}" class="check">
+    {{ csrf() }}{{ here() }}<button type="submit" aria-label="Complete">✓</button>
+  </form>
+  <a class="body" href="{{ url_for('tasks.edit', task_id=t.id) }}">
+    <span class="title">{{ t.title }}</span>
+    <span class="meta">
+      <span class="pri">P{{ t.eff_priority }}</span>
+      {% if t.area_name %}<span>{{ t.area_name }}</span>{% endif %}
+      {% if t.due_date %}<span class="due">{{ t.due_date }}</span>{% endif %}
+      {% if t.status in ('doing', 'waiting') %}<span>{{ t.status }}</span>{% endif %}
+      {% if t.recur %}<span>↻ {{ t.recur }}</span>{% endif %}
+    </span>
+  </a>
+</li>
+{% endmacro %}
+
+{% macro category_select(name, selected, blank=False) %}
+<select name="{{ name }}">
+  {% if blank %}<option value="">—</option>{% endif %}
+  {% for c in C.CATEGORIES %}<option value="{{ c }}"{% if c == selected %} selected{% endif %}>{{ c }}</option>{% endfor %}
+</select>
+{% endmacro %}

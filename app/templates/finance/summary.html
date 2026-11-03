@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Weekly summary{% endblock %}
+{% block content %}
+<h1>Weekly summary</h1>
+{% include "finance/_nav.html" %}
+<p class="muted small">Category totals, budget left, utilization and fees only — no merchants, accounts or names. Copy it into a Claude chat if you want a review.</p>
+<textarea class="summary" readonly rows="16" id="summary-text">{{ text }}</textarea>
+<button type="button" data-copy="summary-text">Copy</button>
+{% endblock %}

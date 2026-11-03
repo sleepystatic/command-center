@@ -1,0 +1,10 @@
+<nav class="chips" aria-label="Finance">
+  {% set ep = request.endpoint %}
+  <a href="{{ url_for('finance.index') }}" class="{{ 'on' if ep == 'finance.index' }}">Overview</a>
+  <a href="{{ url_for('finance.transactions') }}" class="{{ 'on' if ep == 'finance.transactions' }}">Transactions</a>
+  <a href="{{ url_for('finance.credit') }}" class="{{ 'on' if ep == 'finance.credit' }}">Credit</a>
+  <a href="{{ url_for('finance.bills') }}" class="{{ 'on' if ep == 'finance.bills' }}">Bills</a>
+  <a href="{{ url_for('finance.upcoming') }}" class="{{ 'on' if ep == 'finance.upcoming' }}">Upcoming</a>
+  <a href="{{ url_for('finance.accounts') }}" class="{{ 'on' if ep == 'finance.accounts' }}">Accounts</a>
+  <a href="{{ url_for('finance.summary') }}" class="{{ 'on' if ep == 'finance.summary' }}">Weekly</a>
+</nav>

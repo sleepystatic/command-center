@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, here, post_button, category_select %}
+{% block title %}Bills{% endblock %}
+{% macro bill_fields(b=None) %}
+  <label>Name <input name="name" value="{{ b.name if b else '' }}" required maxlength="80"></label>
+  <label>Amount <input name="amount" inputmode="decimal" value="{{ b.amount if b else '' }}"></label>
+  <label>Due day <input name="due_day" inputmode="numeric" value="{{ b.due_day if b else '' }}" required></label>
+  <label>Remind days before <input name="remind_days" inputmode="numeric" value="{{ b.remind_days if b else 2 }}"></label>
+  <label>Category {{ category_select('category', b.category if b else 'Bills & Subscriptions', blank=True) }}</label>
+  <label>Active <select name="active"><option value="1">Yes</option><option value="0"{% if b and not b.active %} selected{% endif %}>No</option></select></label>
+{% endmacro %}
+{% block content %}
+<h1>Bills</h1>
+{% include "finance/_nav.html" %}
+<p class="muted small">Each bill creates a P1 "Pay …" task in Money a few days before it's due. Completing that task marks the month paid.</p>
+{% for b in rows %}
+<details class="card">
+  <summary><b>{{ b.name }}</b> · {{ b.amount|money }} · day {{ b.due_day }}{% if b.last_paid_month %} · paid {{ b.last_paid_month }}{% endif %}{% if not b.active %} · inactive{% endif %}</summary>
+  <form method="post" action="{{ url_for('finance.update_bill', bill_id=b.id) }}" class="grid2">{{ csrf() }}{{ here() }}{{ bill_fields(b) }}<button type="submit">Save</button></form>
+  {{ post_button(url_for('finance.delete_bill', bill_id=b.id), 'Delete', 'danger', 'Delete this bill?') }}
+</details>
+{% endfor %}
+<form method="post" action="{{ url_for('finance.add_bill') }}" class="card grid2">
+  <h2>Add bill</h2>{{ csrf() }}{{ here() }}{{ bill_fields() }}<button type="submit" class="primary">Add</button>
+</form>
+{% endblock %}

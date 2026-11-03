@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_macros.html" import post_button %}
+{% block title %}Brief{% endblock %}
+{% block content %}
+<h1>Brief</h1>
+{% if not authorized %}
+<p class="flash flash-warn">Gmail isn't connected yet. Run <code>flask gmail-auth</code> on the Pi (see README).</p>
+{% endif %}
+{% if content %}
+<p class="muted small">{{ row.date }} · {{ content.total }} emails in 24h · generated {{ row.generated_at }}</p>
+{% if content.claude_brief %}
+<details class="card" open>
+  <summary><b>Claude brief</b> <span class="muted small">{{ content.claude_brief.received_at }}</span></summary>
+  <div class="prewrap">{{ content.claude_brief.body }}</div>
+  <a class="small" rel="noopener noreferrer" target="_blank" href="https://mail.google.com/mail/u/0/#inbox/{{ content.claude_brief.thread_id|urlencode }}">Open in Gmail</a>
+</details>
+{% endif %}
+{% for key, title in titles.items() %}
+{% set items = content.buckets.get(key, []) %}
+<section class="card">
+  <h2>{{ title }} <span class="muted">{{ items|length }}</span></h2>
+  <ul class="mail">
+  {% for m in items %}
+    <li><a rel="noopener noreferrer" target="_blank" href="https://mail.google.com/mail/u/0/#inbox/{{ m.thread_id|urlencode }}">
+      <span class="from">{{ m.sender_name }}</span>
+      <span class="subj">{{ m.subject }}</span>
+      <span class="snip">{{ m.snippet }}</span></a></li>
+  {% else %}<li class="muted">None</li>{% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% if content.other_counts %}
+<section class="card"><h2>Everything else</h2>
+  <dl class="kv">{% for k, v in content.other_counts|dictsort %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
+</section>
+{% endif %}
+{% else %}<p class="muted">No brief yet.</p>{% endif %}
+{{ post_button(url_for('brief.refresh'), 'Refresh now', 'primary') }}
+{% endblock %}

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_macros.html" import quick_add, task_row %}
+{% block content %}
+{% for e in reconnect %}
+<p class="flash flash-error">{{ e.institution or 'A bank' }} needs reconnecting.
+  <a href="{{ url_for('finance.connect', enrollment_id=e.id) }}">Reconnect</a></p>
+{% endfor %}
+
+<section class="stats">
+  <a class="stat" href="{{ url_for('finance.index') }}">
+    <span class="label">Budget left</span>
+    {% if budget.period %}
+      <span class="value {{ 'neg' if budget.left < 0 }}">{{ budget.left|money }}</span>
+      <span class="sub">{{ budget.days_left }} days to payday</span>
+    {% else %}<span class="value">—</span><span class="sub">Set payroll match</span>{% endif %}
+  </a>
+  <a class="stat" href="{{ url_for('finance.credit') }}">
+    <span class="label">Utilization</span>
+    <span class="value">{{ util.overall|pct }}</span>
+    <span class="sub">{% if util.payoff_target %}Pay: {{ util.payoff_target.name }}{% else %}No card balance{% endif %}</span>
+  </a>
+  <a class="stat {{ 'leak' if fees > 0 }}" href="{{ url_for('finance.transactions', category='Fees & Interest') }}">
+    <span class="label">Money leaks (month)</span>
+    <span class="value">{{ fees|money }}</span>
+    <span class="sub">Fees &amp; interest</span>
+  </a>
+</section>
+
+{% if budget.card_alerts %}
+<p class="flash flash-warn">{{ budget.card_alerts|length }} card purchase(s) this paycheck — plan is debit-only.
+  <a href="{{ url_for('finance.index') }}">Review</a></p>
+{% endif %}
+
+<section>
+  <h2>Today</h2>
+  {{ quick_add() }}
+  {% if tasks %}
+  <ul class="tasks">{% for t in tasks %}{{ task_row(t, today) }}{% endfor %}</ul>
+  {% else %}<p class="muted">Nothing due. Pick something from <a href="{{ url_for('tasks.index', view='inbox') }}">Inbox</a>.</p>{% endif %}
+</section>
+
+<section>
+  <h2>Brief</h2>
+  {% if brief %}
+  <a class="brief-counts" href="{{ url_for('brief.index') }}">
+    <span>Money <b>{{ brief.money }}</b></span><span>Business <b>{{ brief.business }}</b></span>
+    <span>Deadlines <b>{{ brief.deadlines }}</b></span><span>Reply <b>{{ brief.needs_reply }}</b></span>
+  </a>
+  <p class="muted small">From {{ brief.date }}</p>
+  {% else %}<p class="muted">No brief yet.</p>{% endif %}
+</section>
+{% endblock %}

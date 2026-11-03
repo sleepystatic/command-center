@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_macros.html" import quick_add, task_row %}
+{% block title %}Tasks{% endblock %}
+{% block content %}
+<h1>Tasks</h1>
+{{ quick_add() }}
+<nav class="chips" aria-label="Status">
+  {% for v in views %}<a href="{{ url_for('tasks.index', view=v, area=area_id) }}" class="{{ 'on' if v == view }}">{{ v|capitalize }}</a>{% endfor %}
+</nav>
+<nav class="chips" aria-label="Area">
+  <a href="{{ url_for('tasks.index', view=view) }}" class="{{ 'on' if not area_id }}">All</a>
+  {% for a in areas %}<a href="{{ url_for('tasks.index', view=view, area=a.id) }}" class="{{ 'on' if a.id == area_id }}">{{ a.name }}</a>{% endfor %}
+</nav>
+{% if tasks %}
+<ul class="tasks">{% for t in tasks %}{{ task_row(t, today_date) }}{% endfor %}</ul>
+{% else %}<p class="muted">No tasks here.</p>{% endif %}
+<details class="help"><summary>Quick-add syntax</summary>
+  <p><code>!1</code>–<code>!4</code> priority · <code>#area</code> · <code>^today ^tom ^mon..^sun ^2026-12-01 ^+3d</code> due ·
+  <code>*daily *weekdays *weekly *monthly</code> repeat</p>
+</details>
+{% endblock %}

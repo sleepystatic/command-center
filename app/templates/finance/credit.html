@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, here, post_button %}
+{% block title %}Credit{% endblock %}
+{% block content %}
+<h1>Credit</h1>
+{% include "finance/_nav.html" %}
+<section class="card">
+  <h2>Utilization {{ util.overall|pct }}</h2>
+  <p class="muted small">{{ util.balance|money }} of {{ util.limit|money }}</p>
+  {% if util.limit %}<meter min="0" max="1" low="0.1" high="0.3" optimum="0" value="{{ [util.overall or 0, 1]|min }}"></meter>{% endif %}
+  <dl class="kv">
+    <dt>Pay to reach 30%</dt><dd>{{ util.to_30|money }}</dd>
+    <dt>Pay to reach 10%</dt><dd>{{ util.to_10|money }}</dd>
+    {% if util.payoff_target %}<dt>Payoff target</dt><dd><b>{{ util.payoff_target.name }}</b></dd>{% endif %}
+  </dl>
+</section>
+{% for c in util.cards %}
+<section class="card">
+  <h3>{{ c.name }}{% if c.last_four %} ··{{ c.last_four }}{% endif %}{% if c.payoff_order %} <span class="muted small">#{{ c.payoff_order }}</span>{% endif %}</h3>
+  <dl class="kv">
+    <dt>Balance</dt><dd>{{ c.balance|money }}</dd>
+    <dt>Limit</dt><dd>{{ c.limit|money }}</dd>
+    <dt>Utilization</dt><dd>{{ c.util|pct }}</dd>
+    {% if c.apr %}<dt>APR</dt><dd>{{ c.apr }}%</dd>{% endif %}
+    {% if c.min_payment %}<dt>Minimum</dt><dd>{{ c.min_payment|money }}</dd>{% endif %}
+    {% if c.due_day %}<dt>Due day</dt><dd>{{ c.due_day }}</dd>{% endif %}
+  </dl>
+</section>
+{% endfor %}
+<section class="card">
+  <h2>Credit score</h2>
+  <form method="post" action="{{ url_for('finance.add_score') }}" class="grid2">
+    {{ csrf() }}{{ here() }}
+    <label>Score <input name="score" inputmode="numeric" required></label>
+    <label>Date <input type="date" name="date"></label>
+    <label>Source <input name="source" maxlength="60"></label>
+    <button type="submit">Log</button>
+  </form>
+  <ul class="plain">{% for s in scores %}<li>{{ s.date }} · <b>{{ s.score }}</b> {% if s.source %}<span class="muted">{{ s.source }}</span>{% endif %}
+    {{ post_button(url_for('finance.delete_score', score_id=s.id), '×', 'link', 'Delete this entry?') }}</li>{% endfor %}</ul>
+</section>
+{% endblock %}

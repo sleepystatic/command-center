@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, here %}
+{% block title %}Accounts{% endblock %}
+{% block content %}
+<h1>Accounts</h1>
+{% include "finance/_nav.html" %}
+{% for a in rows %}
+<form method="post" action="{{ url_for('finance.update_account', acct_id=a.id) }}" class="card">
+  {{ csrf() }}{{ here() }}
+  <h2>{{ a.name }}{% if a.last_four %} ··{{ a.last_four }}{% endif %}</h2>
+  <p class="muted small">{{ a.institution }} · {{ a.type }}/{{ a.subtype }} · ledger {{ a.ledger|money }} · available {{ a.available|money }}</p>
+  <div class="grid2">
+    <label>Role <select name="role">{% for r in C.ACCOUNT_ROLES %}<option{% if r == a.role %} selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
+    <label class="check-label"><input type="checkbox" name="include_in_budget" value="1"{% if a.include_in_budget %} checked{% endif %}> Count in budget</label>
+    {% if a.role == 'card' or a.type == 'credit' %}
+    <label>Payoff order <input name="payoff_order" inputmode="numeric" value="{{ a.payoff_order or '' }}"></label>
+    <label>APR % <input name="apr" inputmode="decimal" value="{{ a.apr or '' }}"></label>
+    <label>Min payment <input name="min_payment" inputmode="decimal" value="{{ a.min_payment or '' }}"></label>
+    <label>Due day <input name="due_day" inputmode="numeric" value="{{ a.due_day or '' }}"></label>
+    <label>Limit override <input name="limit_override" inputmode="decimal" value="{{ a.limit_override or '' }}"></label>
+    {% endif %}
+  </div>
+  <button type="submit">Save</button>
+</form>
+{% else %}<p class="muted">No accounts yet. <a href="{{ url_for('finance.connect') }}">Connect a bank</a>.</p>{% endfor %}
+{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Connect a bank{% endblock %}
+{% block head %}
+<script src="{{ script_url }}" defer></script>
+<script src="{{ url_for('static', filename='connect.js') }}" defer></script>
+{% endblock %}
+{% block content %}
+<h1>{{ 'Reconnect' if enrollment_id else 'Connect' }} a bank</h1>
+{% if not app_id %}
+<p class="flash flash-error">TELLER_APP_ID is not configured.</p>
+{% else %}
+<div id="teller" data-app-id="{{ app_id }}" data-env="{{ env }}" data-enrollment-id="{{ enrollment_id }}"
+     data-csrf="{{ csrf_token() }}" data-complete="{{ url_for('finance.connect_complete') }}"></div>
+<p class="muted">Teller Connect opens in a secure window. Your bank login goes to Teller, not this app.</p>
+<button type="button" id="teller-open" class="primary" disabled>Open Teller Connect</button>
+<p id="teller-status" class="muted small" role="status"></p>
+{% endif %}
+{% endblock %}

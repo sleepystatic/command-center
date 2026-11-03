@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}Command Center{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  {% if g.get('authenticated') %}
+  <header class="top">
+    <a class="brand" href="{{ url_for('dashboard.index') }}">Command Center</a>
+    <form method="post" action="{{ url_for('auth.logout') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="link" type="submit">Log out</button>
+    </form>
+  </header>
+  {% endif %}
+  <main>
+    {% with msgs = get_flashed_messages(with_categories=true) %}
+      {% for cat, m in msgs %}<p class="flash flash-{{ cat }}" role="status">{{ m }}</p>{% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+  {% if g.get('authenticated') %}
+  {% set ep = request.endpoint or '' %}
+  <nav class="tabs" aria-label="Main">
+    <a href="{{ url_for('dashboard.index') }}" class="{{ 'on' if ep.startswith('dashboard') }}">Today</a>
+    <a href="{{ url_for('tasks.index') }}" class="{{ 'on' if ep.startswith('tasks') }}">Tasks</a>
+    <a href="{{ url_for('finance.index') }}" class="{{ 'on' if ep.startswith('finance') }}">Money</a>
+    <a href="{{ url_for('brief.index') }}" class="{{ 'on' if ep.startswith('brief') }}">Brief</a>
+    <a href="{{ url_for('settings.index') }}" class="{{ 'on' if ep.startswith('settings') }}">Settings</a>
+  </nav>
+  {% endif %}
+</body>
+</html>

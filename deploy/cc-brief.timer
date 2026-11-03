@@ -1,0 +1,11 @@
+[Unit]
+Description=Command Center: Gmail brief at 06:30
+
+[Timer]
+OnCalendar=*-*-* 06:30:00 America/Los_Angeles
+Persistent=true
+RandomizedDelaySec=60
+Unit=cc-job@brief.service
+
+[Install]
+WantedBy=timers.target

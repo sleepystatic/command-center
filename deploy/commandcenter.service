@@ -1,0 +1,47 @@
+[Unit]
+Description=Command Center web (gunicorn, 127.0.0.1 only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=commandcenter
+Group=commandcenter
+EnvironmentFile=/etc/commandcenter/env
+WorkingDirectory=/opt/commandcenter
+# 127.0.0.1 ONLY. Tailscale Serve proxies tailnet HTTPS to this port. Never 0.0.0.0.
+ExecStart=/opt/commandcenter/venv/bin/gunicorn -w 2 -b 127.0.0.1:8000 --timeout 120 --no-control-socket wsgi:app
+Restart=on-failure
+RestartSec=5
+
+# --- Sandbox ---
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/commandcenter
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+MemoryMax=300M
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+
+[Install]
+WantedBy=multi-user.target
