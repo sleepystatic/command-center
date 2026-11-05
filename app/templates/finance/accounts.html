@@ -14,10 +14,11 @@
     <label class="check-label"><input type="checkbox" name="include_in_budget" value="1"{% if a.include_in_budget %} checked{% endif %}> Count in budget</label>
     {% if a.role == 'card' or a.type == 'credit' %}
     <label>Payoff order <input name="payoff_order" inputmode="numeric" value="{{ a.payoff_order or '' }}"></label>
-    <label>APR % <input name="apr" inputmode="decimal" value="{{ a.apr or '' }}"></label>
-    <label>Min payment <input name="min_payment" inputmode="decimal" value="{{ a.min_payment or '' }}"></label>
-    <label>Due day <input name="due_day" inputmode="numeric" value="{{ a.due_day or '' }}"></label>
-    <label>Limit override <input name="limit_override" inputmode="decimal" value="{{ a.limit_override or '' }}"></label>
+    <label>APR % <input name="apr" inputmode="decimal" value="{{ a.apr or '' }}" placeholder="{{ a.apr_auto or '' }}"></label>
+    <label>Min payment <input name="min_payment" inputmode="decimal" value="{{ a.min_payment or '' }}" placeholder="{{ a.min_payment_auto or '' }}"></label>
+    <label>Due day <input name="due_day" inputmode="numeric" value="{{ a.due_day or '' }}" placeholder="{{ a.due_day_auto or '' }}"></label>
+    <label>Limit override <input name="limit_override" inputmode="decimal" value="{{ a.limit_override or '' }}" placeholder="{{ a.credit_limit or '' }}"></label>
+    <p class="muted small">Grey values come from the bank automatically; type a value only to override it.</p>
     {% endif %}
   </div>
   <button type="submit">Save</button>

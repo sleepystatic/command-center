@@ -32,9 +32,18 @@ def close_db(_exc=None):
         db.close()
 
 
-# Additive migrations for databases created by an older schema.sql: (table, column, DDL).
+# Migrations for databases created by an older schema.sql: (table, column that must exist, DDL).
+# Each DDL runs only when the column is missing, so init-db stays idempotent.
 MIGRATIONS = (
     ("tasks", "recur_day", "ALTER TABLE tasks ADD COLUMN recur_day INTEGER CHECK (recur_day BETWEEN 1 AND 31)"),
+    ("transactions", "provider_category", "ALTER TABLE transactions RENAME COLUMN teller_category TO provider_category"),
+    ("enrollments", "provider", "ALTER TABLE enrollments ADD COLUMN provider TEXT NOT NULL DEFAULT 'teller' "
+                                "CHECK (provider IN ('plaid','teller'))"),
+    ("enrollments", "sync_cursor", "ALTER TABLE enrollments ADD COLUMN sync_cursor TEXT"),
+    ("accounts", "credit_limit", "ALTER TABLE accounts ADD COLUMN credit_limit REAL"),
+    ("accounts", "apr_auto", "ALTER TABLE accounts ADD COLUMN apr_auto REAL"),
+    ("accounts", "min_payment_auto", "ALTER TABLE accounts ADD COLUMN min_payment_auto REAL"),
+    ("accounts", "due_day_auto", "ALTER TABLE accounts ADD COLUMN due_day_auto INTEGER"),
 )
 
 

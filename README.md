@@ -1,29 +1,28 @@
 # Command Center
 
-Private, single-user dashboard on a Raspberry Pi: **Finances** (Teller), **Daily Gmail brief** (rule-based), **Tasks**.
+Private, single-user dashboard on a Raspberry Pi: **Finances** (Plaid), **Daily Gmail brief** (rule-based), **Tasks**.
 Reachable only over your tailnet via Tailscale Serve. Spec: `docs/HANDOFF.md`. Rules: `CLAUDE.md`.
 
 **Setup, go-live and acceptance checks: [`docs/PI_SETUP.md`](docs/PI_SETUP.md)** (Windows 11 + WSL, step by step).
 
 > Steps marked 🔐 involve secrets. Run them **yourself, in your own terminal**, never inside a Claude session.
 
-## What was verified, and what's checked at go-live
+## Bank data: Plaid (Trial plan)
 
-Teller details were verified against teller.io/docs on 2026-11-03:
-- auth (HTTP Basic token + mTLS outside sandbox)
-- endpoints and `count`
-- category list
-- error codes (404 `enrollment.disconnected*` and 403 → reconnect; 410 → closed account skipped)
-- Connect script URL
-- the nonce + ED25519 signature scheme
+Teller's public sign-up appeared closed in November 2026, so bank data comes from **Plaid's free Trial plan**. It gives real bank data for up to **10 bank logins, for life**; removing one doesn't free its slot. The Teller code is kept and selectable with `BANK_PROVIDER=teller`.
 
-Still checked once at go-live (PI_SETUP phase H):
+Verified against plaid.com/docs on 2026-11-05:
+- **Auth:** `client_id` + `secret` in the request body.
+- **Sign:** positive amount = money out, so the app negates every amount. No sign flags are needed.
+- **Sync:** `/transactions/sync` with a cursor. Pending→posted arrives as removed + added with `pending_transaction_id`, so nothing is double-counted, and a manual category on the pending row carries over. On `TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION` the whole page loop restarts.
+- **Errors:** `ITEM_LOGIN_REQUIRED` and similar → the bank shows a **Reconnect** button (Link update mode, which uses no new slot). `PRODUCT_NOT_READY` is not an error.
+- **Liabilities** (optional product): card APR, minimum payment and due day fill `*_auto` columns. The owner's own entries always win.
+- **OAuth banks** (Chase, Capital One, Wells Fargo): on the Trial plan, no compliance registration or Security Questionnaire is needed. On web, Link opens the bank login in a popup or new tab; no redirect URI is configured.
+- **Link CSP:** the Plaid script is allowed by a per-response **nonce** plus its exact URL; no `'unsafe-inline'` scripts. Plaid's UI also needs `style-src-attr 'unsafe-inline'` (inline style *attributes*, which can't run code) on `/finance/connect` only; **this exception is pending owner approval** (CLAUDE.md rule 5). One harmless console error from a Plaid style probe is expected.
 
-| What | Why | Fix if wrong |
+| Check at go-live | Why | Fix |
 |---|---|---|
-| Teller Connect frame origins | Not documented. CSP may block one. | Send the browser console error; the origin goes in `TELLER_CONNECT_*` in `app/constants.py` |
-| Amount sign, card and checking | Teller documents amounts only as "signed" | Flip `TELLER_INVERT_CREDIT_SIGN` / `TELLER_INVERT_DEPOSITORY_SIGN`, then Sync now |
-| Signing-key format | The dashboard key format isn't documented; PEM, base64 DER and raw base64 are all accepted | Clear `TELLER_SIGNING_KEY` to connect, then report the error |
+| `sudo cc-flask doctor --online` → `plaid keys accepted` | Wrong secret or environment | Use the **Production** secret with `PLAID_ENV=production` |
 | Google OAuth app **In production** | Testing mode ⇒ refresh token dies after 7 days | Publish the app |
 
 ## Development (WSL on the Windows laptop)
@@ -36,13 +35,13 @@ python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev
 pytest -q
 ```
 
-Local run against the Teller **sandbox**, with a throwaway DB. First generate keys:
+Local run against the Plaid **sandbox** (fake banks), with a throwaway DB. First generate keys:
 
 ```bash
 cp .env.example .env && python3 -m app.keygen
 ```
 
-Paste both keys into `.env` and set `CC_DB_PATH=./dev.db`, `TELLER_APP_ID=<your app id>` and `TELLER_ENV=sandbox`. Then:
+Paste both keys into `.env` and set `CC_DB_PATH=./dev.db`, `PLAID_CLIENT_ID`, `PLAID_SECRET` (the **Sandbox** secret) and `PLAID_ENV=sandbox`. Then:
 
 ```bash
 flask --app wsgi init-db && flask --app wsgi set-password && flask --app wsgi setup-totp
@@ -52,7 +51,7 @@ flask --app wsgi init-db && flask --app wsgi set-password && flask --app wsgi se
 flask --app wsgi run --host 127.0.0.1 --port 8000
 ```
 
-Open `http://127.0.0.1:8000` in the Windows browser (mirrored networking). Sandbox Connect uses Teller's test credentials (`username` / `password`).
+Open `http://127.0.0.1:8000` in the Windows browser (mirrored networking). Plaid sandbox login: `user_good` / `pass_good` (code `1234` if asked).
 
 ## How paychecks are detected
 

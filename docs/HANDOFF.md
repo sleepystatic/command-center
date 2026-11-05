@@ -51,6 +51,9 @@ Groceries, Gas & Auto, Eating Out, Bills & Subscriptions, Shopping & Personal, B
 `init-db`, `set-password` (owner), `setup-totp` (owner), `gmail-auth` (owner), `sync`, `brief`, `backup`, `restore <file>` (owner), `import-notion <csv>` (owner), `gen-keys` (owner).
 
 ## 6. Open Items
+### Bank provider: Plaid (decided 2026-11-05)
+Teller's public sign-up and dashboard pages returned 404 in Nov 2026 (other developers report the same on GitHub). Owner created a **personal** Plaid account on the free **Trial** plan (real data, 10 Items for life, no business registration). The code supports both providers (`BANK_PROVIDER`); Plaid is the default. **Pending owner approval:** CSP exception `style-src-attr 'unsafe-inline'` on `/finance/connect` only, needed by Plaid Link's UI; CLAUDE.md rule 5 to be updated once approved. See README "Bank data" for verified Plaid details.
+
 ### Verified 2026-11-03 (teller.io/docs)
 Auth (Basic token + mTLS), endpoints, `count`, category list, error codes (404 `enrollment.disconnected*`, 403 revoked → reconnect, 410 closed account → skip), Connect script URL, nonce + ED25519 enrollment signatures (implemented; enforced when `TELLER_SIGNING_KEY` is set). `api.teller.io` and `cdn.teller.io` were not reachable from the cloud build session.
 

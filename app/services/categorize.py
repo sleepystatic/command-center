@@ -19,25 +19,41 @@ def match_rule(rules, counterparty: str | None, description: str | None) -> str 
     return None
 
 
-def map_teller(teller_category: str | None) -> str:
-    return C.TELLER_CATEGORY_MAP.get((teller_category or "").strip().lower(), C.OTHER)
+def map_provider(provider_category: str | None) -> str:
+    """Map a provider category to ours. Plaid sends UPPER_SNAKE (PFC detailed or primary);
+    Teller sends lowercase words. Unknown -> Other."""
+    cat = (provider_category or "").strip()
+    if cat in C.PLAID_DETAILED_MAP:
+        return C.PLAID_DETAILED_MAP[cat]
+    for primary, ours in C.PLAID_PRIMARY_MAP.items():
+        if cat == primary or cat.startswith(primary + "_"):
+            return ours
+    return C.TELLER_CATEGORY_MAP.get(cat.lower(), C.OTHER)
+
+
+def is_card_payment(txn: dict) -> bool:
+    """Positive amount on a card that is a payment to the card (not a refund)."""
+    if txn["amount"] <= 0:
+        return False
+    cat = (txn.get("provider_category") or "").upper()
+    return "payment" in (txn.get("description") or "").lower() or cat.startswith(C.PLAID_CARD_PAYMENT_PREFIXES)
 
 
 def resolve(txn: dict, is_card: bool, rules) -> tuple[str, str] | None:
     """Return (category, source) or None when the row is manual and must not be touched.
 
     txn keys: amount (normalized: negative = money leaving), description, counterparty,
-    teller_category, category_source.
+    provider_category, category_source.
     """
     if txn.get("category_source") == "manual":
         return None
     cat = match_rule(rules, txn.get("counterparty"), txn.get("description"))
     if cat:
         return cat, "rule"
-    if is_card and txn["amount"] > 0 and "payment" in (txn.get("description") or "").lower():
+    if is_card and is_card_payment(txn):
         return C.TRANSFER, "auto"
     # Other positive card amounts are refunds: keep the mapped category so they offset spending.
-    return map_teller(txn.get("teller_category")), "auto"
+    return map_provider(txn.get("provider_category")), "auto"
 
 
 def recategorize_matching(conn, pattern: str) -> int:

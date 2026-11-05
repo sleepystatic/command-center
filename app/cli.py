@@ -98,7 +98,7 @@ def setup_totp():
 @click.command("sync")
 def sync():
     """Bank sync (timer 06:00 and 18:00)."""
-    from .services.teller import sync_all
+    from .services.banks import sync_all
     conn, started = get_db(), now_iso()
     try:
         ok, msg = sync_all(conn)
@@ -275,49 +275,62 @@ def run_doctor(online: bool = False) -> list[tuple[str, str, str]]:
         add(os.path.exists("/run/systemd/timesync/synchronized"), "clock synchronized",
             "" if os.path.exists("/run/systemd/timesync/synchronized") else "check: timedatectl", warn=True)
 
-    # Teller
-    add(bool(cfg.TELLER_APP_ID), "teller app id", "" if cfg.TELLER_APP_ID else "set TELLER_APP_ID", warn=True)
-    cert_ok = False
-    if cfg.TELLER_CERT_PATH or cfg.TELLER_ENV != "sandbox":
-        from cryptography import x509
-        from cryptography.hazmat.primitives.serialization import load_pem_private_key
-        for label, path in (("teller cert", cfg.TELLER_CERT_PATH), ("teller key", cfg.TELLER_KEY_PATH)):
-            if path and os.path.exists(path):
-                readable = os.access(path, os.R_OK)
-                add(readable and _mode(path) == "600", f"{label} file", f"mode {_mode(path)}"
-                    + ("" if readable else ", not readable by this user"))
-            else:
-                add(False, f"{label} file", "missing")
-        try:
-            with open(cfg.TELLER_CERT_PATH, "rb") as f:
-                cert = x509.load_pem_x509_certificate(f.read())
-            with open(cfg.TELLER_KEY_PATH, "rb") as f:
-                key = load_pem_private_key(f.read(), password=None)
-            days = (cert.not_valid_after_utc - datetime.now(timezone.utc)).days
-            add(days > 30, "teller cert expiry", f"{days} days left", warn=days > 0)
-            same = cert.public_key().public_numbers() == key.public_key().public_numbers()
-            add(same, "teller cert matches key")
-            cert_ok = same
-        except Exception as e:
-            add(False, "teller cert/key parse", type(e).__name__)
-    if cfg.TELLER_SIGNING_KEY:
-        try:
-            _load_ed25519_public_key(cfg.TELLER_SIGNING_KEY)
-            add(True, "teller signing key", "parses")
-        except Exception as e:
-            add(False, "teller signing key", f"does not parse ({type(e).__name__})")
+    # Bank provider
+    add(True, "bank provider", cfg.BANK_PROVIDER)
+    if cfg.BANK_PROVIDER == "plaid":
+        keys = bool(cfg.PLAID_CLIENT_ID and cfg.PLAID_SECRET)
+        add(keys, "plaid keys set", f"PLAID_ENV={cfg.PLAID_ENV}" if keys else "set PLAID_CLIENT_ID and PLAID_SECRET",
+            warn=True)
+        if keys and online:
+            from .services.plaid import PlaidClient, PlaidError
+            try:
+                PlaidClient.from_config().link_token_create()
+                add(True, "plaid keys accepted", f"{cfg.PLAID_ENV} API")
+            except PlaidError as e:
+                add(False, "plaid keys accepted", e.code)
     else:
-        add(False, "teller signing key", "not set (signature check off)", warn=True)
-    if online:
-        import requests
-        try:
-            r = requests.get(C.TELLER_API_BASE + "/accounts", timeout=20,
-                             cert=(cfg.TELLER_CERT_PATH, cfg.TELLER_KEY_PATH) if cert_ok else None)
-            # With a valid cert and no token Teller answers 401; a missing/bad cert gives 400.
-            add(r.status_code == 401 if cert_ok else r.status_code in (400, 401), "teller mTLS reachability",
-                f"HTTP {r.status_code}")
-        except Exception as e:
-            add(False, "teller mTLS reachability", type(e).__name__)
+        add(bool(cfg.TELLER_APP_ID), "teller app id", "" if cfg.TELLER_APP_ID else "set TELLER_APP_ID", warn=True)
+        cert_ok = False
+        if cfg.TELLER_CERT_PATH or cfg.TELLER_ENV != "sandbox":
+            from cryptography import x509
+            from cryptography.hazmat.primitives.serialization import load_pem_private_key
+            for label, path in (("teller cert", cfg.TELLER_CERT_PATH), ("teller key", cfg.TELLER_KEY_PATH)):
+                if path and os.path.exists(path):
+                    readable = os.access(path, os.R_OK)
+                    add(readable and _mode(path) == "600", f"{label} file", f"mode {_mode(path)}"
+                        + ("" if readable else ", not readable by this user"))
+                else:
+                    add(False, f"{label} file", "missing")
+            try:
+                with open(cfg.TELLER_CERT_PATH, "rb") as f:
+                    cert = x509.load_pem_x509_certificate(f.read())
+                with open(cfg.TELLER_KEY_PATH, "rb") as f:
+                    key = load_pem_private_key(f.read(), password=None)
+                days = (cert.not_valid_after_utc - datetime.now(timezone.utc)).days
+                add(days > 30, "teller cert expiry", f"{days} days left", warn=days > 0)
+                same = cert.public_key().public_numbers() == key.public_key().public_numbers()
+                add(same, "teller cert matches key")
+                cert_ok = same
+            except Exception as e:
+                add(False, "teller cert/key parse", type(e).__name__)
+        if cfg.TELLER_SIGNING_KEY:
+            try:
+                _load_ed25519_public_key(cfg.TELLER_SIGNING_KEY)
+                add(True, "teller signing key", "parses")
+            except Exception as e:
+                add(False, "teller signing key", f"does not parse ({type(e).__name__})")
+        else:
+            add(False, "teller signing key", "not set (signature check off)", warn=True)
+        if online:
+            import requests
+            try:
+                r = requests.get(C.TELLER_API_BASE + "/accounts", timeout=20,
+                                 cert=(cfg.TELLER_CERT_PATH, cfg.TELLER_KEY_PATH) if cert_ok else None)
+                # With a valid cert and no token Teller answers 401; a missing/bad cert gives 400.
+                add(r.status_code == 401 if cert_ok else r.status_code in (400, 401), "teller mTLS reachability",
+                    f"HTTP {r.status_code}")
+            except Exception as e:
+                add(False, "teller mTLS reachability", type(e).__name__)
 
     # Gmail
     gpath = cfg.GOOGLE_CLIENT_SECRETS_PATH

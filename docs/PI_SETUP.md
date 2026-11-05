@@ -15,35 +15,47 @@ Placeholders used below:
 None of this needs the Pi. Doing it now means tonight is mostly copy-paste.
 
 1. **Phase A below** (WSL, Tailscale on laptop and phone, SSH key, clone, tests). Installing WSL needs one reboot.
-2. **Teller account** at teller.io. Create an application, then:
-   - Note the **Application ID**.
-   - Download the **certificate + private key** and keep them in Downloads for tonight.
-   - Note the **Token Signing Key**.
-3. **Sandbox smoke test.** This uses Teller's fake bank, so it involves no real data and it's safe to share screenshots with Claude. It answers tonight's open questions early.
+2. **Plaid keys.** In the Plaid dashboard (dashboard.plaid.com), open **Developers → Keys** (labels may vary slightly). There you'll find:
+   - your **client_id**,
+   - a **Sandbox secret** (fake data, for step 3),
+   - a **Production secret** (your Trial plan's real data, for tonight).
+
+   Secrets are like passwords: don't paste them into a chat or commit them. **Don't click anything like "Request Production access" or "Upgrade"**: applying for full Production permanently ends the free Trial.
+3. **Sandbox smoke test.** This uses Plaid's fake banks, so it involves no real data and it's safe to share screenshots with Claude. It proves the whole connect → sync → pages flow before tonight.
    1. In Ubuntu, in the repo folder:
       ```bash
-      . .venv/bin/activate && cp .env.example .env && python3 -m app.keygen
+      git pull && . .venv/bin/activate && cp .env.example .env && python3 -m app.keygen
       ```
    2. Edit `.env` with `nano .env`. Paste the two keys and set:
       - `CC_DB_PATH=./dev.db`
       - `CC_BACKUP_DIR=./backups`
-      - `TELLER_APP_ID=<your app id>`
-      - `TELLER_ENV=sandbox`
-      - `TELLER_SIGNING_KEY=<token signing key>`
+      - `BANK_PROVIDER=plaid`
+      - `PLAID_CLIENT_ID=<client_id>`
+      - `PLAID_SECRET=<Sandbox secret>`
+      - `PLAID_ENV=sandbox`
    3. Set up the dev database and a throwaway login (use a dev-only password, not your real one):
       ```bash
       flask --app wsgi init-db && flask --app wsgi set-password && flask --app wsgi setup-totp
       ```
-   4. Start the app:
+   4. Check the keys:
+      ```bash
+      flask --app wsgi doctor --online
+      ```
+      `plaid keys accepted` should say OK.
+   5. Start the app:
       ```bash
       flask --app wsgi run --host 127.0.0.1 --port 8000
       ```
-   5. In the Windows browser, open `http://127.0.0.1:8000`, log in, then go to **Money → Connect a bank**. Pick any bank and use username `username`, password `password`.
-   6. Tell Claude:
-      - (a) Did the Connect window open, or stay blank? If blank, press F12 → Console and copy the red CSP error.
-      - (b) Did saving work, or did it say `bad_signature`?
-      - (c) On Transactions, is a sandbox **card purchase** negative or positive? Is a sandbox **checking purchase** negative or positive?
-   7. Afterwards, delete the dev data:
+   6. In Edge or Chrome on Windows, open `http://127.0.0.1:8000` and log in. Go to **Money → Connect a bank → Open Plaid**.
+      - Search for any bank and log in with username **`user_good`**, password **`pass_good`**. If it asks for a code, use **`1234`**.
+      - Do it a second time with **Chase** to try the bank-login popup flow that Chase, Capital One and Wells Fargo use.
+   7. You should land on **Accounts** with fake accounts listed. Transactions can take a minute to appear: go to **Money → Sync now**, then open **Transactions**.
+   8. Tell Claude:
+      - (a) Did Plaid's window open and connect?
+      - (b) Did accounts appear, and did transactions appear after Sync now?
+      - (c) Do purchases show as negative and deposits as positive?
+      - (d) Any red error on the page, or in F12 → Console other than one about an "inline style"? That one is expected and harmless.
+   9. Afterwards, delete the dev data:
       ```bash
       rm -f dev.db* && rm -rf backups
       ```
@@ -168,7 +180,7 @@ Copy both lines it prints. Save `CC_ENCRYPTION_KEY` in your **password manager**
 sudoedit /etc/commandcenter/env
 ```
 
-Paste both keys. Leave the Teller and Google lines empty for now.
+Paste both keys. Leave the Plaid and Google lines empty for now.
 
 ```bash
 sudo cc-flask init-db
@@ -204,53 +216,31 @@ tailscale funnel status
 
 On your phone, with Tailscale on, open `https://commandcenter.<tailnet>.ts.net` and log in.
 
-**Checkpoint:** run the line below. Its output contains no secrets, so you can paste it to Claude if anything says FAIL. At this stage, Teller and Gmail lines will say WARN.
+**Checkpoint:** run the line below. Its output contains no secrets, so you can paste it to Claude if anything says FAIL. At this stage, Plaid and Gmail lines will say WARN.
 ```bash
 sudo cc-flask doctor
 ```
 
-## Phase F — Teller 🔐, ~15 min
+## Phase F — Plaid 🔐, ~5 min
 
-1. At teller.io → your application, note the **Application ID** and the **Token Signing Key**, and download the **certificate + private key**. They land in your Windows Downloads folder.
-2. From Ubuntu, copy them to the Pi. Windows files are under `/mnt/c/Users/<windows-user>/Downloads/`.
-   ```bash
-   scp /mnt/c/Users/<windows-user>/Downloads/certificate.pem /mnt/c/Users/<windows-user>/Downloads/private_key.pem <you>@commandcenter:~
-   ```
-3. On the Pi, install them with strict permissions and remove the copies:
-   ```bash
-   sudo install -d -m 750 -o root -g commandcenter /etc/commandcenter/teller
-   ```
-   ```bash
-   sudo install -m 600 -o commandcenter -g commandcenter ~/certificate.pem /etc/commandcenter/teller/cert.pem
-   ```
-   ```bash
-   sudo install -m 600 -o commandcenter -g commandcenter ~/private_key.pem /etc/commandcenter/teller/key.pem
-   ```
-   ```bash
-   rm ~/certificate.pem ~/private_key.pem
-   ```
-   Then delete the downloaded copies on Windows too.
-4. Edit the env file:
+1. On the Pi, edit the env file:
    ```bash
    sudoedit /etc/commandcenter/env
    ```
    Set:
-   - `TELLER_APP_ID`
-   - `TELLER_ENV=development`
-   - `TELLER_CERT_PATH=/etc/commandcenter/teller/cert.pem`
-   - `TELLER_KEY_PATH=/etc/commandcenter/teller/key.pem`
-   - `TELLER_SIGNING_KEY` (the Token Signing Key)
-5. Restart the app:
+   - `BANK_PROVIDER=plaid`
+   - `PLAID_CLIENT_ID=<client_id>`
+   - `PLAID_SECRET=<Production secret>`
+   - `PLAID_ENV=production`
+
+   With the Trial plan, "production" means real banks, free, up to 10 bank logins in total.
+2. Restart the app:
    ```bash
    sudo systemctl restart commandcenter
    ```
-6. **Checkpoint:** run the line below. `teller mTLS reachability` should say `HTTP 401`, which means Teller accepted your certificate and is only missing a bank token, as expected.
+3. **Checkpoint:** run the line below. `plaid keys accepted` should be OK.
    ```bash
    sudo cc-flask doctor --online
-   ```
-7. Optional: check which of your banks Teller supports.
-   ```bash
-   curl -s https://api.teller.io/institutions | python3 -c "import sys,json;[print(i['id'],i['name']) for i in json.load(sys.stdin) if any(k in i['name'].lower() for k in ('bmo','farmers','capital one','wells','chase'))]"
    ```
 
 ## Phase G — Gmail 🔐, ~15 min
@@ -284,13 +274,12 @@ sudo cc-flask doctor
 
 ## Phase H — Go-live on your phone, ~20 min
 
-1. **Money → Connect a bank.** Connect BMO and Chase, plus any card banks.
-   - If the Connect window stays blank, the CSP blocked one of Teller's frame origins. Send me the console error, which contains no personal data, and I'll add the origin.
-   - If you get `bad_signature`, tell me (the signing key format may differ). Meanwhile, clear `TELLER_SIGNING_KEY` and restart to connect.
-2. **Accounts:** BMO and Chase checking get role **checking**. Your savings account gets **emergency_fund** (or savings). Cards get **card**, with payoff order, APR, minimum payment and due day.
-3. **Sign check** on Transactions:
-   - A **card purchase** you know about must be **negative**. If not, flip `TELLER_INVERT_CREDIT_SIGN`, restart, and tap **Sync now**.
-   - A **debit purchase** at BMO or Chase must be **negative**. If not, flip `TELLER_INVERT_DEPOSITORY_SIGN`, restart, and tap **Sync now**.
+1. **Money → Connect a bank → Open Plaid.** Connect BMO and Chase, plus your card banks.
+   - **Use Safari or Chrome directly**, not a browser inside another app. Chase, Capital One and Wells Fargo open their own login in a new tab, and in-app browsers block that. If it misbehaves on the phone, do the connecting from the laptop's browser over Tailscale instead.
+   - **Your Trial allows 10 bank logins for life.** Removing a bank doesn't give the slot back. Connect each bank once. If one breaks later, use its **Reconnect** button, which uses no new slot. Don't remove and re-add it.
+   - Transactions can take a few minutes after connecting. Tap **Sync now** later.
+2. **Accounts:** BMO and Chase checking get role **checking**. Your savings account gets **emergency_fund** (or savings). Cards get **card**, plus a payoff order. APR, minimum payment, due day and limit fill in automatically where the bank provides them (shown in grey); type a value only to override it.
+3. **Quick sanity check** on Transactions: a purchase you recognise should be **negative** and a deposit **positive**. (Plaid documents this, so it should just be right.)
 4. **Paychecks:** when a mobile check deposit shows up, open it on Transactions and set it to **Income**. Your period starts from that date. In Settings, set **Minimum paycheck amount** a bit below your usual check. If you ever deposit a non-paycheck check, mark it **Side Income**.
 5. **Settings:** set-asides, emergency-fund goal, and Business-bucket domains/keywords. Then enter **Bills** and **Upcoming costs**.
 6. **Notion tasks:** in Notion, open Tasks → ⋯ → Export → CSV. From Ubuntu:
@@ -346,6 +335,10 @@ systemctl is-active commandcenter && systemctl list-timers 'cc-*' --no-pager
 ```
 
 Paste Claude the laptop nmap/curl output, the acceptance report and the post-reboot lines.
+
+## Appendix: if you ever switch to Teller
+
+Teller's public sign-up appeared closed in November 2026 (no sign-up or dashboard pages). The Teller code is kept, and you select it with `BANK_PROVIDER=teller`. For the old Teller steps (certificates, signing key, sign flags), see git history: `git log -p -- docs/PI_SETUP.md`.
 
 ## Later: Tailnet Lock
 

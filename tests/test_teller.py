@@ -8,6 +8,7 @@ from app.config import load_config
 from app import create_app
 from app.crypto import decrypt_str
 from app.db import connect, init_schema, seed_defaults
+from app.services import banks
 from app.services import teller as T
 
 from .conftest import make_env
@@ -65,13 +66,14 @@ class FakeSession:
 
 @pytest.fixture
 def tapp(tmp_path):
-    cfg = load_config(make_env(tmp_path, TELLER_INVERT_CREDIT_SIGN="true"), load_dotenv_file=False)
+    cfg = load_config(make_env(tmp_path, TELLER_INVERT_CREDIT_SIGN="true", BANK_PROVIDER="teller"),
+                      load_dotenv_file=False)
     app = create_app(cfg)
     with app.app_context():
         conn = connect(cfg.DB_PATH)
         init_schema(conn)
         seed_defaults(conn)
-        T.save_enrollment(conn, ENR, "Synth Bank", "test_token_synthetic")
+        banks.save_enrollment(conn, ENR, "Synth Bank", "test_token_synthetic", "teller")
         conn.close()
     return app
 
@@ -180,15 +182,15 @@ def test_other_error_keeps_status(tapp):
 
 def test_sync_all_skips_reconnect_and_logs_counts_only(tapp, monkeypatch, caplog):
     calls = []
-    monkeypatch.setattr(T, "sync_enrollment", lambda conn, enr: calls.append(enr["id"]) or
+    monkeypatch.setattr(banks, "sync_enrollment", lambda conn, enr: calls.append(enr["id"]) or
                         {"accounts": 1, "new_posted": 2, "pending": 0})
     with tapp.app_context():
         conn = connect(tapp.config["CC"].DB_PATH)
-        conn.execute("INSERT INTO enrollments(id, access_token_enc, status) VALUES ('enr_dead', ?, 'reconnect')",
+        conn.execute("INSERT INTO enrollments(id, provider, access_token_enc, status) VALUES ('enr_dead','teller',?, 'reconnect')",
                      (b"x",))
         conn.commit()
         with caplog.at_level("INFO"):
-            ok, msg = T.sync_all(conn)
+            ok, msg = banks.sync_all(conn)
     assert ok and calls == [ENR]
     assert msg.startswith("enrollments=1 accounts=1 new_posted=2 pending=0 bill_tasks=")
     assert "SYNTH" not in caplog.text and "test_token" not in caplog.text
@@ -304,3 +306,13 @@ def test_closed_account_410_skipped(tapp):
 def test_depository_flag():
     assert T.normalize_amount("42.10", "depository", False, True) == -42.10
     assert T.normalize_amount("42.10", "credit", False, True) == 42.10
+
+
+@pytest.fixture(autouse=True)
+def _teller_provider(request):
+    """Connect-route tests in this module exercise the Teller flow."""
+    if "app" in request.fixturenames:
+        app = request.getfixturevalue("app")
+        cfg = app.config["CC"]
+        app.config["CC"] = cfg.__class__(**{**cfg.__dict__, "BANK_PROVIDER": "teller"})
+    yield

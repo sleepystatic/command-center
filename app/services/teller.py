@@ -2,20 +2,14 @@
 
 Logging rule: only enrollment counts and error codes. Never amounts, merchants, tokens or bodies.
 """
-import logging
 from datetime import date
 
 import requests
 from flask import current_app
 
 from .. import constants as C
-from ..crypto import decrypt_str, encrypt_str
-from . import categorize, now_iso
-
-log = logging.getLogger("cc.teller")
-
-OWNER_FIELDS = ("role", "include_in_budget", "payoff_order", "apr", "min_payment", "due_day", "limit_override")
-
+from ..crypto import decrypt_str
+from . import banks, categorize
 
 class TellerError(Exception):
     """Carries an error code only (safe to log/store)."""
@@ -94,25 +88,9 @@ def normalize_amount(raw, account_type: str, invert_credit: bool, invert_deposit
     return round(amt, 2)
 
 
-def default_role(acct: dict) -> str:
-    if acct.get("type") == "credit":
-        return "card"
-    if acct.get("subtype") == "savings":
-        return "savings"
-    return "checking"
-
-
-def upsert_account(conn, acct: dict, enrollment_id: str) -> None:
-    inst = acct.get("institution") or {}
-    conn.execute(
-        """INSERT INTO accounts(id, enrollment_id, name, type, subtype, last_four, institution, role, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?)
-           ON CONFLICT(id) DO UPDATE SET enrollment_id=excluded.enrollment_id, name=excluded.name,
-             type=excluded.type, subtype=excluded.subtype, last_four=excluded.last_four,
-             institution=excluded.institution, updated_at=excluded.updated_at""",
-        (acct["id"], enrollment_id, acct.get("name"), acct.get("type"), acct.get("subtype"),
-         acct.get("last_four"), inst.get("name"), default_role(acct), now_iso()),
-    )
+def normalize_account(acct: dict) -> dict:
+    return {"id": acct["id"], "name": acct.get("name"), "type": acct.get("type"), "subtype": acct.get("subtype"),
+            "last_four": acct.get("last_four"), "institution": (acct.get("institution") or {}).get("name")}
 
 
 def _txn_row(t: dict, account_type: str, invert: tuple[bool, bool]) -> dict:
@@ -124,7 +102,7 @@ def _txn_row(t: dict, account_type: str, invert: tuple[bool, bool]) -> dict:
         "description": t.get("description"),
         "counterparty": cp.get("name"),
         "amount": normalize_amount(t["amount"], account_type, *invert),
-        "teller_category": details.get("category"),
+        "provider_category": details.get("category"),
         "status": "pending" if t.get("status") == "pending" else "posted",
     }
 
@@ -140,32 +118,16 @@ def store_transactions(conn, account: dict, txns: list[dict], invert: tuple[bool
     conn.execute("DELETE FROM transactions WHERE account_id=? AND status='pending'", (acct_id,))
     new = 0
     for r in posted:
-        existing = conn.execute("SELECT category, category_source FROM transactions WHERE id=?",
-                                (r["id"],)).fetchone()
-        if existing:
-            conn.execute(
-                """UPDATE transactions SET date=?, description=?, counterparty=?, amount=?,
-                   teller_category=?, status='posted' WHERE id=?""",
-                (r["date"], r["description"], r["counterparty"], r["amount"], r["teller_category"], r["id"]),
-            )
+        if conn.execute("SELECT 1 FROM transactions WHERE id=?", (r["id"],)).fetchone():
+            banks.update_transaction(conn, r)
             continue
-        _insert(conn, acct_id, r, is_card, rules)
+        banks.insert_transaction(conn, acct_id, r, is_card, rules)
         new += 1
     for r in pending:
         if conn.execute("SELECT 1 FROM transactions WHERE id=?", (r["id"],)).fetchone():
             continue  # already posted under the same id
-        _insert(conn, acct_id, r, is_card, rules)
+        banks.insert_transaction(conn, acct_id, r, is_card, rules)
     return {"new_posted": new, "pending": len(pending)}
-
-
-def _insert(conn, acct_id, r, is_card, rules):
-    cat, src = categorize.resolve(r, is_card, rules)
-    conn.execute(
-        """INSERT INTO transactions(id, account_id, date, description, counterparty, amount,
-              teller_category, category, category_source, status) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-        (r["id"], acct_id, r["date"], r["description"], r["counterparty"], r["amount"],
-         r["teller_category"], cat, src, r["status"]),
-    )
 
 
 # ---- Connect enrollment signatures ---------------------------------------------
@@ -222,16 +184,6 @@ def verify_enrollment_signatures(signing_key: str, signatures, nonce: str, acces
 
 
 # ---- Sync -------------------------------------------------------------------
-def save_enrollment(conn, enrollment_id: str, institution: str, access_token: str) -> None:
-    conn.execute(
-        """INSERT INTO enrollments(id, institution, access_token_enc, status) VALUES (?,?,?, 'ok')
-           ON CONFLICT(id) DO UPDATE SET institution=excluded.institution,
-             access_token_enc=excluded.access_token_enc, status='ok', last_error=NULL""",
-        (enrollment_id, institution, encrypt_str(access_token)),
-    )
-    conn.commit()
-
-
 def sync_enrollment(conn, enr, client: TellerClient | None = None) -> dict:
     cfg = current_app.config["CC"]
     client = client or TellerClient.from_config(decrypt_str(enr["access_token_enc"]))
@@ -242,52 +194,25 @@ def sync_enrollment(conn, enr, client: TellerClient | None = None) -> dict:
         for acct in client.accounts():
             if acct.get("enrollment_id") and acct["enrollment_id"] != enr["id"]:
                 continue
-            upsert_account(conn, acct, enr["id"])
+            banks.upsert_account(conn, enr["id"], normalize_account(acct))
             row = dict(conn.execute("SELECT * FROM accounts WHERE id=?", (acct["id"],)).fetchone())
             try:
                 bal = client.balances(acct["id"])
                 txns = client.transactions(acct["id"])
             except TellerError as e:
                 if e.account_gone:  # closed account: keep history, skip it
-                    counts.setdefault("gone", 0)
-                    counts["gone"] += 1
+                    counts["gone"] = counts.get("gone", 0) + 1
                     continue
                 raise
-            conn.execute("UPDATE accounts SET ledger=?, available=?, updated_at=? WHERE id=?",
-                         (_f(bal.get("ledger")), _f(bal.get("available")), now_iso(), acct["id"]))
+            banks.upsert_account(conn, enr["id"], {**normalize_account(acct), "ledger": _f(bal.get("ledger")),
+                                                   "available": _f(bal.get("available"))})
             c = store_transactions(conn, row, txns, invert, rules)
             counts["accounts"] += 1
             counts["new_posted"] += c["new_posted"]
             counts["pending"] += c["pending"]
             conn.commit()
-        conn.execute("UPDATE enrollments SET last_sync_at=?, last_error=NULL WHERE id=?", (now_iso(), enr["id"]))
-        conn.commit()
+        banks.mark_synced(conn, enr["id"])
     except TellerError as e:
-        conn.rollback()
-        status = "reconnect" if e.disconnected else enr["status"]
-        conn.execute("UPDATE enrollments SET status=?, last_error=? WHERE id=?", (status, e.code, enr["id"]))
-        conn.commit()
+        banks.mark_error(conn, enr["id"], e.code, e.disconnected)
         counts["error"] = e.code
     return counts
-
-
-def sync_all(conn) -> tuple[bool, str]:
-    """Sync every ok enrollment, then bills -> tasks. Returns (ok, safe message)."""
-    from . import tasks as task_svc
-    from . import today_local
-
-    enrs = conn.execute("SELECT * FROM enrollments WHERE status='ok'").fetchall()
-    totals, errors = {"enrollments": 0, "accounts": 0, "new_posted": 0, "pending": 0}, []
-    for enr in enrs:
-        c = sync_enrollment(conn, enr)
-        totals["enrollments"] += 1
-        for k in ("accounts", "new_posted", "pending"):
-            totals[k] += c[k]
-        if "error" in c:
-            errors.append(c["error"])
-    bill_tasks = task_svc.generate_bill_tasks(conn, today_local())
-    msg = " ".join(f"{k}={v}" for k, v in totals.items()) + f" bill_tasks={bill_tasks}"
-    if errors:
-        msg += " errors=" + ",".join(sorted(set(errors)))
-    log.info("sync %s", msg)
-    return not errors, msg

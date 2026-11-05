@@ -5,7 +5,7 @@ RULES = [("synthetic grocer", "Groceries"), ("card payment", "Debt Payment")]
 
 
 def t(amount, desc="SYNTHETIC", cp=None, tc=None, src="auto"):
-    return {"amount": amount, "description": desc, "counterparty": cp, "teller_category": tc, "category_source": src}
+    return {"amount": amount, "description": desc, "counterparty": cp, "provider_category": tc, "category_source": src}
 
 
 def test_manual_never_overwritten():
@@ -45,10 +45,10 @@ def test_positive_payment_on_checking_not_transfer():
 
 
 def test_teller_map_and_unknown():
-    assert cat.map_teller("fuel") == "Gas & Auto"
-    assert cat.map_teller("DINING") == "Eating Out"
-    assert cat.map_teller("something_new") == C.OTHER
-    assert cat.map_teller(None) == C.OTHER
+    assert cat.map_provider("fuel") == "Gas & Auto"
+    assert cat.map_provider("DINING") == "Eating Out"
+    assert cat.map_provider("something_new") == C.OTHER
+    assert cat.map_provider(None) == C.OTHER
 
 
 def test_all_mapped_categories_exist():

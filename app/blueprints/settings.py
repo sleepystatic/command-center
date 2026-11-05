@@ -4,6 +4,7 @@ from flask import Blueprint, abort, flash, render_template, request
 
 from .. import constants as C
 from ..db import get_db, get_json_setting, get_setting, set_setting
+from ..services import banks
 from . import f_float, f_int, f_str, safe_next
 
 bp = Blueprint("settings", __name__, url_prefix="/settings")
@@ -94,7 +95,6 @@ def delete_enrollment(enrollment_id):
     conn = get_db()
     if not conn.execute("SELECT 1 FROM enrollments WHERE id=?", (enrollment_id,)).fetchone():
         abort(404)
-    conn.execute("DELETE FROM enrollments WHERE id=?", (enrollment_id,))  # cascades accounts + transactions
-    conn.commit()
+    banks.remove_enrollment(conn, enrollment_id)  # revokes at Plaid, then cascades accounts + transactions
     flash("Bank connection and its data removed.", "ok")
     return safe_next("settings.index")

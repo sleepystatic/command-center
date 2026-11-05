@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Connect a bank{% endblock %}
+{% block head %}
+{% if link_token %}
+<script nonce="{{ nonce }}" src="{{ script_url }}" defer></script>
+<script src="{{ url_for('static', filename='plaid_link.js') }}" defer></script>
+{% endif %}
+{% endblock %}
+{% block content %}
+<h1>{{ 'Reconnect' if enrollment_id else 'Connect' }} a bank</h1>
+{% if error %}
+<p class="flash flash-error">{{ error }}</p>
+{% else %}
+<div id="plaid" data-link-token="{{ link_token }}" data-enrollment-id="{{ enrollment_id }}"
+     data-csrf="{{ csrf_token() }}" data-complete="{{ url_for('finance.connect_complete') }}"></div>
+<p class="muted">Plaid opens in a secure window. Your bank login goes to Plaid and your bank, not this app.
+  On your phone, use Safari or Chrome directly (not a browser inside another app), so the bank's login can open in a new tab.</p>
+<button type="button" id="plaid-open" class="primary" disabled>{{ 'Reconnect with Plaid' if enrollment_id else 'Open Plaid' }}</button>
+<p id="plaid-status" class="muted small" role="status"></p>
+{% endif %}
+{% endblock %}

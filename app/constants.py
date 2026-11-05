@@ -46,6 +46,52 @@ DEFAULT_MERCHANT_RULES = (
     ("monthly service fee", FEES),
 )
 
+# ---- Bank data providers ------------------------------------------------------
+BANK_PROVIDERS = ("plaid", "teller")
+
+# ---- Plaid (verified against plaid.com/docs on 2026-11-05) ---------------------
+# Auth: client_id + secret in the JSON body. Amounts: positive = money OUT of the account
+# (documented), so every amount is negated to our convention (negative = money leaving).
+PLAID_HOSTS = {"sandbox": "https://sandbox.plaid.com", "production": "https://production.plaid.com"}
+PLAID_LINK_SCRIPT = "https://cdn.plaid.com/link/v2/stable/link-initialize.js"
+PLAID_CDN_ORIGIN = "https://cdn.plaid.com/"
+PLAID_PRODUCTS = ("transactions",)
+PLAID_OPTIONAL_PRODUCTS = ("liabilities",)  # card APR / minimum / due date when the bank supports it
+PLAID_DAYS_REQUESTED = 730
+PLAID_SYNC_PAGE = 500
+PLAID_RECONNECT_CODES = frozenset({"ITEM_LOGIN_REQUIRED", "ITEM_LOCKED", "USER_PERMISSION_REVOKED",
+                                   "ACCESS_NOT_GRANTED", "INVALID_ACCESS_TOKEN"})
+PLAID_NOT_READY_CODES = frozenset({"PRODUCT_NOT_READY"})
+PLAID_RESTART_CODES = frozenset({"TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION"})
+# personal_finance_category (PFCv2) -> our category. Detailed codes win over primary codes.
+PLAID_DETAILED_MAP = {
+    "FOOD_AND_DRINK_GROCERIES": "Groceries",
+    "GENERAL_SERVICES_AUTOMOTIVE": "Gas & Auto",
+    "GENERAL_SERVICES_INSURANCE": "Insurance",
+    "RENT_AND_UTILITIES_RENT": "Rent",
+    "INCOME_GIG_ECONOMY": "Side Income",
+    "INCOME_CONTRACTOR": "Side Income",
+}
+PLAID_PRIMARY_MAP = {
+    "FOOD_AND_DRINK": "Eating Out",
+    "TRANSPORTATION": "Gas & Auto",
+    "GENERAL_MERCHANDISE": "Shopping & Personal",
+    "HOME_IMPROVEMENT": "Shopping & Personal",
+    "PERSONAL_CARE": "Shopping & Personal",
+    "ENTERTAINMENT": "Shopping & Personal",
+    "GENERAL_SERVICES": "Bills & Subscriptions",
+    "RENT_AND_UTILITIES": "Bills & Subscriptions",
+    "MEDICAL": "Health",
+    "BANK_FEES": "Fees & Interest",
+    "LOAN_PAYMENTS": "Debt Payment",
+    "LOAN_DISBURSEMENTS": "Transfer",
+    "TRANSFER_IN": "Transfer",
+    "TRANSFER_OUT": "Transfer",
+    "INCOME": "Income",
+}
+# On a card account, an inflow in these Plaid categories is a payment to the card (Transfer).
+PLAID_CARD_PAYMENT_PREFIXES = ("LOAN_PAYMENTS", "TRANSFER_IN")
+
 # ---- Teller ----------------------------------------------------------------
 # Verified against teller.io/docs on 2026-11-03: Basic auth (token as username, empty
 # password) + mTLS client cert outside sandbox; /accounts, /accounts/{id}/balances,

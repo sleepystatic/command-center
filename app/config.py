@@ -41,6 +41,10 @@ class Config:
     TIMEZONE: str = "America/Los_Angeles"
     SESSION_IDLE_HOURS: float = 12
     SESSION_MAX_DAYS: float = 7
+    BANK_PROVIDER: str = "plaid"
+    PLAID_CLIENT_ID: str = ""
+    PLAID_SECRET: str = ""
+    PLAID_ENV: str = "sandbox"
     TELLER_APP_ID: str = ""
     TELLER_ENV: str = "sandbox"
     TELLER_CERT_PATH: str = ""
@@ -87,10 +91,19 @@ def load_config(env: dict | None = None, *, load_dotenv_file: bool = True) -> Co
     except (ZoneInfoNotFoundError, ValueError):
         raise ConfigError("CC_TIMEZONE is not a valid IANA zone")
 
+    provider = (env.get("BANK_PROVIDER") or "plaid").strip().lower()
+    if provider not in ("plaid", "teller"):
+        raise ConfigError("BANK_PROVIDER must be plaid or teller")
+    plaid_env = (env.get("PLAID_ENV") or "sandbox").strip().lower()
+    if plaid_env not in ("sandbox", "production"):
+        raise ConfigError("PLAID_ENV must be sandbox or production (the Trial plan uses production)")
+    if bool(env.get("PLAID_CLIENT_ID")) != bool(env.get("PLAID_SECRET")):
+        raise ConfigError("Set both PLAID_CLIENT_ID and PLAID_SECRET (or neither)")
+
     teller_env = env.get("TELLER_ENV") or "sandbox"
     if teller_env not in {"sandbox", "development", "production"}:
         raise ConfigError("TELLER_ENV must be sandbox, development or production")
-    if teller_env != "sandbox" and env.get("TELLER_APP_ID") and not (
+    if provider == "teller" and teller_env != "sandbox" and env.get("TELLER_APP_ID") and not (
         env.get("TELLER_CERT_PATH") and env.get("TELLER_KEY_PATH")
     ):
         raise ConfigError("TELLER_CERT_PATH and TELLER_KEY_PATH are required outside sandbox")
@@ -104,6 +117,10 @@ def load_config(env: dict | None = None, *, load_dotenv_file: bool = True) -> Co
         TIMEZONE=tzname,
         SESSION_IDLE_HOURS=_num(env, "CC_SESSION_IDLE_HOURS", 12, float),
         SESSION_MAX_DAYS=_num(env, "CC_SESSION_MAX_DAYS", 7, float),
+        BANK_PROVIDER=provider,
+        PLAID_CLIENT_ID=env.get("PLAID_CLIENT_ID", ""),
+        PLAID_SECRET=env.get("PLAID_SECRET", ""),
+        PLAID_ENV=plaid_env,
         TELLER_APP_ID=env.get("TELLER_APP_ID", ""),
         TELLER_ENV=teller_env,
         TELLER_CERT_PATH=env.get("TELLER_CERT_PATH", ""),

@@ -155,8 +155,11 @@ class Utilization:
 
 
 def card_limit(acct) -> float | None:
+    """Owner override, else the provider's reported limit, else ledger + available."""
     if acct["limit_override"]:
         return float(acct["limit_override"])
+    if acct["credit_limit"]:
+        return float(acct["credit_limit"])
     if acct["ledger"] is None or acct["available"] is None:
         return None
     return round(_f(acct["ledger"]) + _f(acct["available"]), 2)
@@ -167,9 +170,12 @@ def utilization(conn) -> Utilization:
     for a in conn.execute("SELECT * FROM accounts WHERE role='card' ORDER BY payoff_order IS NULL, payoff_order, name"):
         bal = max(_f(a["ledger"]), 0.0)
         lim = card_limit(a)
+        # Owner-entered values win; otherwise use what the provider reports (Plaid Liabilities).
         cards.append(CardUtil(a["id"], a["name"], a["last_four"], round(bal, 2), lim,
-                              (bal / lim) if lim else None, a["payoff_order"], a["apr"],
-                              a["min_payment"], a["due_day"]))
+                              (bal / lim) if lim else None, a["payoff_order"],
+                              a["apr"] if a["apr"] is not None else a["apr_auto"],
+                              a["min_payment"] if a["min_payment"] is not None else a["min_payment_auto"],
+                              a["due_day"] or a["due_day_auto"]))
     total_bal = round(sum(c.balance for c in cards), 2)
     total_lim = round(sum(c.limit for c in cards if c.limit), 2)
     target = next((c for c in cards if c.payoff_order is not None and c.balance > 0), None)

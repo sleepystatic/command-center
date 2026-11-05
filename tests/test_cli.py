@@ -90,7 +90,7 @@ def test_doctor_reports_without_secrets(app):
     r = app.test_cli_runner().invoke(args=["doctor"])
     out = r.output
     assert "OK   config" in out and "password set" in out and "totp set" in out
-    assert "teller signing key" in out
+    assert "bank provider — plaid" in out and "plaid keys set" in out and "teller" not in out
     cfg = app.config["CC"]
     conn = connect(cfg.DB_PATH)
     for secret in (cfg.SECRET_KEY, cfg.ENCRYPTION_KEY, get_setting(conn, "password_hash"),
@@ -103,7 +103,7 @@ def test_doctor_flags_missing_cert(tmp_path):
     from app.config import load_config
     from tests.conftest import make_env
     env = make_env(tmp_path, TELLER_ENV="development", TELLER_CERT_PATH=str(tmp_path / "nope.pem"),
-                   TELLER_KEY_PATH=str(tmp_path / "nope.key"))
+                   TELLER_KEY_PATH=str(tmp_path / "nope.key"), BANK_PROVIDER="teller")
     a = create_app(load_config(env, load_dotenv_file=False))
     a.test_cli_runner().invoke(args=["init-db"])
     r = a.test_cli_runner().invoke(args=["doctor"])
@@ -133,7 +133,7 @@ def test_doctor_validates_real_cert_pair(tmp_path):
     os.chmod(cp, 0o600)
     os.chmod(kp, 0o600)
     a = create_app(load_config(make_env(tmp_path, TELLER_ENV="development", TELLER_CERT_PATH=str(cp),
-                                        TELLER_KEY_PATH=str(kp)), load_dotenv_file=False))
+                                        TELLER_KEY_PATH=str(kp), BANK_PROVIDER="teller"), load_dotenv_file=False))
     a.test_cli_runner().invoke(args=["init-db"])
     out = a.test_cli_runner().invoke(args=["doctor"]).output
     assert "OK   teller cert matches key" in out and "OK   teller cert expiry" in out
@@ -152,3 +152,23 @@ def test_keygen_runs_without_config(tmp_path):
     keys = dict(line.split("=", 1) for line in r.stdout.strip().splitlines())
     assert len(keys["CC_SECRET_KEY"]) >= 32
     Fernet(keys["CC_ENCRYPTION_KEY"].encode())
+
+
+def test_doctor_plaid_online(tmp_path, monkeypatch):
+    from app import create_app
+    from app.config import load_config
+    from app.services import plaid
+    from tests.conftest import make_env
+    a = create_app(load_config(make_env(tmp_path, PLAID_CLIENT_ID="cid_synth", PLAID_SECRET="sec_synth_value"),
+                               load_dotenv_file=False))
+    a.test_cli_runner().invoke(args=["init-db"])
+    monkeypatch.setattr(plaid.PlaidClient, "link_token_create", lambda self, access_token=None: "link-sandbox-x")
+    out = a.test_cli_runner().invoke(args=["doctor", "--online"]).output
+    assert "OK   plaid keys set — PLAID_ENV=sandbox" in out and "OK   plaid keys accepted" in out
+    assert "sec_synth_value" not in out and "cid_synth" not in out
+
+    def bad(self, access_token=None):
+        raise plaid.PlaidError("INVALID_API_KEYS")
+    monkeypatch.setattr(plaid.PlaidClient, "link_token_create", bad)
+    out = a.test_cli_runner().invoke(args=["doctor", "--online"]).output
+    assert "FAIL plaid keys accepted — INVALID_API_KEYS" in out

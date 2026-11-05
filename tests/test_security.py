@@ -108,19 +108,57 @@ def test_csp_base_matches_spec():
     assert BASE_CSP["frame-src"] == []
 
 
-def test_csp_widened_only_on_connect(auth_client):
-    connect = auth_client.get("/finance/connect").headers["Content-Security-Policy"]
-    assert "teller.io" in connect and "unsafe-inline" not in connect
-    for url in ("/", "/finance/", "/finance/transactions", "/settings/"):
-        assert "teller.io" not in auth_client.get(url).headers["Content-Security-Policy"]
+@pytest.fixture
+def plaid_ready(app, monkeypatch):
+    """Plaid configured with fake keys; link-token creation stubbed (no network)."""
+    from app.services import plaid
+    cfg = app.config["CC"]
+    app.config["CC"] = cfg.__class__(**{**cfg.__dict__, "PLAID_CLIENT_ID": "cid_synth", "PLAID_SECRET": "sec_synth"})
+    monkeypatch.setattr(plaid.PlaidClient, "link_token_create", lambda self, access_token=None: "link-sandbox-synth")
+    return app
 
 
-def test_no_third_party_script_except_connect(auth_client):
+def _directives(csp):
+    return {d.split()[0]: d.split()[1:] for d in csp.split("; ")}
+
+
+def test_csp_widened_only_on_connect(auth_client, plaid_ready):
+    import re
+    r = auth_client.get("/finance/connect")
+    d = _directives(r.headers["Content-Security-Policy"])
+    html = r.get_data(as_text=True)
+    nonce = re.search(r'<script nonce="([^"]+)" src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"', html).group(1)
+    assert f"'nonce-{nonce}'" in d["script-src"] and "https://cdn.plaid.com/link/v2/stable/link-initialize.js" in d["script-src"]
+    assert "'unsafe-inline'" not in d["script-src"] and "'unsafe-inline'" not in d["style-src"]
+    assert "'unsafe-inline'" not in d["style-src-elem"]
+    assert d["style-src-attr"] == ["'unsafe-inline'"]  # the single, page-scoped exception (style attributes only)
+    assert "https://cdn.plaid.com/" in d["frame-src"] and "https://sandbox.plaid.com/" in d["connect-src"]
+    assert d["frame-ancestors"] == ["'none'"] and d["object-src"] == ["'none'"]
+    # a fresh nonce per response
+    assert nonce not in auth_client.get("/finance/connect").headers["Content-Security-Policy"]
+    for url in ("/", "/finance/", "/finance/transactions", "/settings/", "/tasks/", "/brief/"):
+        csp = auth_client.get(url).headers["Content-Security-Policy"]
+        assert "plaid" not in csp and "teller" not in csp and "unsafe-inline" not in csp
+
+
+def test_no_third_party_script_except_connect(auth_client, plaid_ready):
     for url in ("/", "/tasks/", "/finance/", "/finance/credit", "/brief/", "/settings/"):
         html = auth_client.get(url).get_data(as_text=True)
-        assert "teller.io" not in html
+        assert "plaid.com" not in html and "teller.io" not in html
         assert "<script>" not in html  # no inline scripts
-    assert "cdn.teller.io" in auth_client.get("/finance/connect").get_data(as_text=True)
+    assert "cdn.plaid.com" in auth_client.get("/finance/connect").get_data(as_text=True)
+
+
+def test_connect_without_keys_loads_no_script(auth_client):
+    r = auth_client.get("/finance/connect")
+    assert "not configured" in r.get_data(as_text=True) and "cdn.plaid.com/link" not in r.get_data(as_text=True)
+
+
+def test_teller_csp_when_teller_selected(auth_client, app):
+    cfg = app.config["CC"]
+    app.config["CC"] = cfg.__class__(**{**cfg.__dict__, "BANK_PROVIDER": "teller"})
+    connect = auth_client.get("/finance/connect").headers["Content-Security-Policy"]
+    assert "teller.io" in connect and "unsafe-inline" not in connect and "plaid" not in connect
 
 
 def test_cookie_flags(client):
@@ -219,9 +257,16 @@ def test_config_fails_fast(tmp_path):
     env = make_env(tmp_path, CC_ENCRYPTION_KEY="not-a-key")
     with pytest.raises(ConfigError):
         load_config(env, load_dotenv_file=False)
-    env = make_env(tmp_path, TELLER_ENV="development")
+    env = make_env(tmp_path, TELLER_ENV="development", BANK_PROVIDER="teller")
     with pytest.raises(ConfigError, match="TELLER_CERT_PATH"):
         load_config(env, load_dotenv_file=False)
+    with pytest.raises(ConfigError, match="BANK_PROVIDER"):
+        load_config(make_env(tmp_path, BANK_PROVIDER="mint"), load_dotenv_file=False)
+    with pytest.raises(ConfigError, match="PLAID_ENV"):
+        load_config(make_env(tmp_path, PLAID_ENV="development"), load_dotenv_file=False)
+    with pytest.raises(ConfigError, match="PLAID_SECRET"):
+        load_config(make_env(tmp_path, PLAID_CLIENT_ID="cid"), load_dotenv_file=False)
+    assert load_config(make_env(tmp_path), load_dotenv_file=False).BANK_PROVIDER == "plaid"
 
 
 def test_secrets_encrypted_at_rest(db):

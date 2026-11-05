@@ -15,7 +15,9 @@ CREATE INDEX IF NOT EXISTS idx_login_attempts_ts ON login_attempts(ts);
 CREATE TABLE IF NOT EXISTS enrollments (
     id               TEXT PRIMARY KEY,
     institution      TEXT,
+    provider         TEXT NOT NULL DEFAULT 'teller' CHECK (provider IN ('plaid','teller')),
     access_token_enc BLOB NOT NULL,
+    sync_cursor      TEXT,  -- Plaid /transactions/sync cursor (not a secret)
     status           TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('ok','reconnect')),
     last_sync_at     TEXT,
     last_error       TEXT  -- error class/code only, never response bodies
@@ -32,6 +34,10 @@ CREATE TABLE IF NOT EXISTS accounts (
     ledger            REAL,
     available         REAL,
     limit_override    REAL,
+    credit_limit      REAL,     -- provider-reported card limit
+    apr_auto          REAL,     -- provider-reported (Plaid Liabilities); owner fields override
+    min_payment_auto  REAL,
+    due_day_auto      INTEGER,
     role              TEXT CHECK (role IN ('checking','savings','emergency_fund','card','ignore')),
     include_in_budget INTEGER NOT NULL DEFAULT 1,
     payoff_order      INTEGER,
@@ -48,7 +54,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     description     TEXT,
     counterparty    TEXT,
     amount          REAL NOT NULL,  -- negative = money leaving the owner
-    teller_category TEXT,
+    provider_category TEXT,
     category        TEXT,
     category_source TEXT NOT NULL DEFAULT 'auto' CHECK (category_source IN ('auto','rule','manual')),
     status          TEXT NOT NULL CHECK (status IN ('pending','posted'))
