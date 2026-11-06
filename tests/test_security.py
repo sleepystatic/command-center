@@ -288,3 +288,25 @@ def test_unhandled_errors_log_class_only(tmp_path, caplog):
                 import sys
                 a.log_exception(sys.exc_info())
     assert "ValueError" in caplog.text and "SYNTH" not in caplog.text and "123.45" not in caplog.text
+
+
+def test_favicon_request_does_not_break_login_csrf(client):
+    """Real browsers fetch /favicon.ico (and follow its redirect to /login) while the login page is
+    open. That must not rotate the CSRF secret behind the already-rendered form."""
+    import re
+    html = client.get("/login").get_data(as_text=True)
+    token = re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+    client.c.get("/favicon.ico", base_url="https://localhost", follow_redirects=True)
+    import pyotp
+    from .conftest import TEST_PASSWORD, TEST_TOTP_SECRET
+    r = client.post("/login", {"password": TEST_PASSWORD, "code": pyotp.TOTP(TEST_TOTP_SECRET).now(),
+                               "csrf_token": token}, csrf=False)
+    assert r.status_code == 302, r.get_data(as_text=True)[:200]
+
+
+def test_invalid_authenticated_session_is_still_cleared(auth_client):
+    with auth_client.c.session_transaction() as s:
+        s["v"] = 999  # stale session version
+    assert auth_client.get("/").status_code == 302
+    with auth_client.c.session_transaction() as s:
+        assert "uid" not in s

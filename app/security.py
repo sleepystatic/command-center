@@ -143,7 +143,11 @@ def auth_guard():
             session["seen"] = now
         g.authenticated = True
         return None
-    session.clear()
+    # Only wipe a session that holds (stale/invalid) login state. An anonymous session carries just the
+    # login form's CSRF secret; clearing it on e.g. the browser's /favicon.ico request would rotate the
+    # secret behind an already-rendered login form ("The CSRF tokens do not match").
+    if "uid" in session:
+        session.clear()
     if request.endpoint in C.JSON_AUTH_ENDPOINTS or request.is_json:
         return jsonify(error="unauthorized"), 401
     return redirect(url_for("auth.login"))
